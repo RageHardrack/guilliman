@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
 ### Added
 
 - **health**: public `GET /api/v1/health` for uptime monitors. It answers `200 {"status":"ok","checks":{"database":"up"}}` when PostgreSQL answers `SELECT 1`, and `503 {"status":"error","checks":{"database":"down"}}` when the query fails or takes longer than 2 seconds. The response is never cached and never includes error details.

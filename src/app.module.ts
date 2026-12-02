@@ -14,6 +14,7 @@ import { GoalsModule } from './goals/goals.module';
 import { LinksModule } from './links/links.module';
 import { LoansModule } from './loans/loans.module';
 import { UsersModule } from './users/users.module';
+import { HealthModule } from './health/health.module';
 import { NotionModule } from './notion/notion.module';
 import { BudgetsModule } from './budgets/budgets.module';
 import { DiscordModule } from './discord/discord.module';
@@ -55,6 +56,7 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     McpModule,
     DiscordModule,
     WebhooksModule,
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

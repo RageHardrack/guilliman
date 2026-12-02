@@ -205,6 +205,7 @@ src/
 ├── portfolio/          # Projects and skills with language filtering (?lang=es|en)
 ├── about/              # Public personal/professional profile endpoints
 ├── links/              # Links and social networks
+├── health/             # Public health check for uptime monitors (/health)
 └── infrastructure/     # Database adapters (PrismaService)
 ```
 
@@ -220,6 +221,17 @@ The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans
 | `:userId` in the path (`loans/user/:userId`, `tax/*/:userId`) different from the token's | 403, no changes                     |
 
 A `userId` in the query or body is still accepted for compatibility, but it is ignored.
+
+### Health Check (`/api/v1/health`)
+
+Public endpoint for uptime monitors (Uptime Kuma on the monitoring VPS). It runs `SELECT 1` against PostgreSQL and counts a probe slower than 2 seconds as down, so a monitor never hangs.
+
+| Database | Status | Body |
+| --- | --- | --- |
+| Answers | `200` | `{"status":"ok","checks":{"database":"up"}}` |
+| Fails or times out | `503` | `{"status":"error","checks":{"database":"down"}}` |
+
+The response carries `Cache-Control: no-store` and never includes error details. Redis is not checked because the API does not use it.
 
 ### Transaction Templates (`/api/v1/transaction-templates`)
 

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **health**: public `GET /api/v1/health` for uptime monitors. It answers `200 {"status":"ok","checks":{"database":"up"}}` when PostgreSQL answers `SELECT 1`, and `503 {"status":"error","checks":{"database":"down"}}` when the query fails or takes longer than 2 seconds. The response is never cached and never includes error details.
+
 ### Fixed
 
 - **mcp**: revoking a token that is already revoked keeps its original `revokedAt`. The owner still gets the same `200 {"success":true}` answer as the first revoke, and a foreign or missing token still answers `404` with no row written.

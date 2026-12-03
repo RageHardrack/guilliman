@@ -146,6 +146,80 @@ describe('FinanceTools', () => {
     expect(parsed.ant_expenses_summary.total_amount).toBe(15);
   });
 
+  it('S9.2: total_income convierte a PEN la renta USD con tasa stored (16457.79)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      {
+        id: 'tx-pen',
+        type: 'INCOME',
+        amount: 12345.99,
+        exchangeRate: null,
+        date: new Date('2026-11-05'),
+        account: { currency: 'PEN' },
+      },
+      {
+        id: 'tx-rhe-16',
+        type: 'INCOME',
+        amount: 600,
+        exchangeRate: 3.398,
+        date: new Date('2026-11-16'),
+        account: { currency: 'USD' },
+      },
+      {
+        id: 'tx-rhe-30',
+        type: 'INCOME',
+        amount: 600,
+        exchangeRate: 3.455,
+        date: new Date('2026-11-30'),
+        account: { currency: 'USD' },
+      },
+      {
+        id: 'tx-exp',
+        type: 'EXPENSE',
+        amount: 2500,
+        date: new Date('2026-11-10'),
+        category: { budgetGroup: 'WANTS', name: 'Restaurantes' },
+        account: { currency: 'PEN' },
+      },
+    ]);
+
+    const res = await tools.getBudgetAudit(mockAdmin, { period: '2026-11' });
+    const parsed = JSON.parse(res.content[0].text);
+
+    // L5.2: 12345.99 + 2038.80 + 2073.00
+    expect(parsed.total_income).toBe(16457.79);
+    // every other column keeps the raw-amount math
+    expect(parsed.total_expense).toBe(2500);
+    expect(parsed.net_savings).toBe(13957.79);
+    expect(parsed.rule_50_30_20.wants.actual_amount).toBe(2500);
+    expect(parsed.rule_50_30_20.wants.actual_percentage).toBe(15.2);
+  });
+
+  it('PRESERVE: VES income and rate-less USD income stay raw in the audit', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      {
+        id: 'tx-usd-norate',
+        type: 'INCOME',
+        amount: 600,
+        exchangeRate: null,
+        date: new Date('2026-11-02'),
+        account: { currency: 'USD' },
+      },
+      {
+        id: 'tx-ves',
+        type: 'INCOME',
+        amount: 800,
+        exchangeRate: 791.66,
+        date: new Date('2026-11-03'),
+        account: { currency: 'VES' },
+      },
+    ]);
+
+    const res = await tools.getBudgetAudit(mockAdmin, { period: '2026-11' });
+    const parsed = JSON.parse(res.content[0].text);
+
+    expect(parsed.total_income).toBe(1400);
+  });
+
   it('crea una transacción con trazabilidad fiscal 3 UIT', async () => {
     (prisma.account.findUnique as any).mockResolvedValue({
       id: 'acc-1',

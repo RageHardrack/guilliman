@@ -3,8 +3,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { TaxCategory, TaxDeductionType } from '@prisma/client';
 
 import type { McpActor } from '../mcp-actor';
-import { toPenAmount } from '../../common/domain/pen-conversion';
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
+import {
+  penOrRawAmount,
+  toPenAmount,
+} from '../../common/domain/pen-conversion';
 
 /** S2: the row cap of `tique_list_transactions` matches its schema. */
 const LIST_TRANSACTIONS_DEFAULT_LIMIT = 50;
@@ -159,6 +162,7 @@ export class FinanceTools {
       },
       include: {
         category: true,
+        account: { select: { currency: true } },
       },
     });
 
@@ -179,7 +183,9 @@ export class FinanceTools {
 
     for (const tx of transactions) {
       if (tx.type === 'INCOME') {
-        totalIncome += tx.amount;
+        // L5.2: income counts in PEN when the row carries a usable stored
+        // rate; rows without one keep being summed with their raw amount.
+        totalIncome += penOrRawAmount(tx);
       } else if (tx.type === 'EXPENSE') {
         totalExpense += tx.amount;
 

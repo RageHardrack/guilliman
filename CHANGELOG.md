@@ -8,6 +8,15 @@ All notable changes to this project are documented in this file. The format foll
 
 - **mcp**: read-only tool `tique_list_transactions`, registered in both toolsets (HTTP read-only and stdio) and added to `MCP_READ_ONLY_TOOL_NAMES`, so `tools/list` over HTTP now shows 6 tools. Inputs: `period` (`YYYY-MM`, optional), `search_text` (optional, case-insensitive match on the transaction note), `type` (`INCOME|EXPENSE|TRANSFER`, optional) and `limit` (default 50, max 200). Every row is scoped to the token owner and reports `id`, `date`, `amount`, the account `currency`, `type`, `note`, `category`, the tax metadata (`taxCategory`, `taxDocumentType`, `taxDocumentNumber`), `exchangeRate` when set, `accountId`, and `amountPEN`.
 - **common**: pure PEN-conversion helper (`toPenAmount` / `penOrRawAmount`): a PEN account's amount is already PEN; a USD amount converts with the stored PEN-per-USD `exchangeRate` rounded to 2 decimals; VES rows (whose rate is VES-per-USD) and USD rows without a rate stay unconverted.
+- **tax**: per-user, per-fiscal-year `initial_tax_credits` table (unique `userId + fiscalYear`, created by `prisma db push`; the repo keeps no migrations). `bun prisma/seed.ts [email] [fiscalYear] [amount]` idempotently bootstraps the owner's carried credit (defaults: first active ADMIN, 2026, S/ 2,800).
+
+### Changed
+
+- **tax**: the monthly checklist and the fiscal settlement are derived from real transactions instead of hardcoded assumptions. The Datincorp RHE is detected only by `note` containing `datincorp` (case-insensitive) among 4th-category income — never by amount. The monthly advance is exactly 8% of the PEN-converted 4th-category income of the period (no silent `326.40` fallback), the yearly 4th-category gross in the fiscal summary is the PEN-converted sum (rows without a usable conversion keep their raw amount), and the available credit comes from `initial_tax_credits` (no row means no credit). The reported `rucLastDigit` now derives from `User.taxRuc`: the 2026 digit-3 SUNAT calendar applies only to that digit; any other digit or a missing RUC keeps the day-20 fallback. `getBudgetAudit.total_income` counts PEN-converted income the same way (L5.2); expense columns are untouched.
+
+### Removed
+
+- **tax** (breaking for MCP consumers): the global constants `DATINCORP_MONTHLY_GROSS`, `DATINCORP_MONTHLY_ADVANCE_TAX`, `INITIAL_TAX_CREDIT_2026` and `RUC_LAST_DIGIT`. `datincorpExpectedGross` in the checklist is now the PEN gross of the detected RHE rows (0 when none), and `rucLastDigit` can be `null`.
 
 ## [0.7.0] - 2026-12-02
 

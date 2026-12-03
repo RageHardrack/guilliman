@@ -26,15 +26,15 @@
 
 The Guilliman backend ships a native MCP server that exposes the Tique financial and tax tools to AI agents over two transports:
 
-| Transport | How it is reached | Tools | Acting user |
-| --- | --- | --- | --- |
-| **Streamable HTTP** (remote) | `POST /api/v1/mcp` with `Authorization: Bearer <MCP token>` | The 6 read-only tools | The owner of the MCP token used in the request |
-| **stdio** (local) | `bun run mcp:start` | All 8 tools | `MCP_USER_ID`, else `MCP_USER_EMAIL`, else the first active `ADMIN` |
+| Transport                    | How it is reached                                           | Tools                 | Acting user                                                         |
+| ---------------------------- | ----------------------------------------------------------- | --------------------- | ------------------------------------------------------------------- |
+| **Streamable HTTP** (remote) | `POST /api/v1/mcp` with `Authorization: Bearer <MCP token>` | The 6 read-only tools | The owner of the MCP token used in the request                      |
+| **stdio** (local)            | `bun run mcp:start`                                         | All 8 tools           | `MCP_USER_ID`, else `MCP_USER_EMAIL`, else the first active `ADMIN` |
 
 ### Exposed Tools
 
 1. `tique_get_fiscal_summary`: Consolidated settlement of 4th/5th category employment income, tax credit balance, and annual DJ filing.
-2. `tique_get_monthly_tax_checklist`: Monthly checklist (RHE Datincorp, 8% down payment, tax credit balance, digit-3 deadline).
+2. `tique_get_monthly_tax_checklist`: Monthly checklist derived from real transactions (RHE Datincorp detected by note + 4th-category tax type, 8% advance on the PEN-converted monthly income, per-user tax credit balance, due date from the user's RUC last digit when available).
 3. `tique_simulate_tax_scenario`: Simulated tax impact of changes in income and deductible expenses within the 3 UIT cap.
 4. `tique_get_net_worth_and_liquidity`: Multi-currency consolidation (USD, PEN, VES) of assets, liabilities, and cards.
 5. `tique_get_budget_audit`: 50/30/20 budget audit and detection of small recurring expenses.
@@ -43,6 +43,13 @@ The Guilliman backend ships a native MCP server that exposes the Tique financial
 8. `tique_record_debt_payment` (stdio only): Payment against loans or cards with transactional consistency.
 
 Remote access is **read-only**: the two write tools never appear in `tools/list` over HTTP, and calling them through that route changes nothing.
+
+### Tax Configuration Per User
+
+The tax math no longer assumes global constants. Each user carries:
+
+- **Initial tax credit** (`initial_tax_credits` table, unique per user and fiscal year): the carried-over balance a favor. Users without a row have no credit. The table is created on deploy by `prisma db push` (this repo keeps no migrations); seed the owner's known values with `bun prisma/seed.ts [email] [fiscalYear] [amount]` (defaults: first active ADMIN, 2026, S/ 2,800).
+- **RUC** (`User.taxRuc`): its last digit selects the SUNAT due-date row. Today only the digit-3 2026 calendar is loaded; any other digit — or no RUC — keeps the generic day-20 fallback until `tique_get_tax_calendar` makes the table digit-generic.
 
 ### Security and Access Control
 
@@ -54,11 +61,11 @@ Remote access is **read-only**: the two write tools never appear in `tools/list`
 
 The three routes below require the session JWT of an `ADMIN` (`Authorization: Bearer <ADMIN_JWT>`); tokens created this way always belong to the authenticated user. The plaintext token is returned **once**, at creation; the database stores only its SHA-256 hash. Tokens look like `gmcp_<43 random base64url characters>`.
 
-| Method | Route | Result |
-| --- | --- | --- |
-| `POST` | `/api/v1/mcp/tokens` | Creates a token from the body `{"name": "<label>"}` (required, up to 60 characters) and returns `id`, `name`, `createdAt`, and the plaintext `token`. |
-| `GET` | `/api/v1/mcp/tokens` | Lists your own tokens (`id`, `name`, `createdAt`, `lastUsedAt`, `revokedAt`) — never the value or the hash. |
-| `DELETE` | `/api/v1/mcp/tokens/:id` | Revokes one of your own tokens; a foreign or missing id answers `404` and changes nothing. |
+| Method   | Route                    | Result                                                                                                                                                |
+| -------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/mcp/tokens`     | Creates a token from the body `{"name": "<label>"}` (required, up to 60 characters) and returns `id`, `name`, `createdAt`, and the plaintext `token`. |
+| `GET`    | `/api/v1/mcp/tokens`     | Lists your own tokens (`id`, `name`, `createdAt`, `lastUsedAt`, `revokedAt`) — never the value or the hash.                                           |
+| `DELETE` | `/api/v1/mcp/tokens/:id` | Revokes one of your own tokens; a foreign or missing id answers `404` and changes nothing.                                                            |
 
 ```bash
 # Create a token — copy the returned "token" now, it is shown only once
@@ -85,9 +92,9 @@ Hermes connects over Streamable HTTP. Add the server to `~/.hermes/config.yaml`:
 ```yaml
 mcp_servers:
   guilliman:
-    url: "https://<API_DOMINIO>/api/v1/mcp"
+    url: 'https://<API_DOMINIO>/api/v1/mcp'
     headers:
-      Authorization: "Bearer ${GUILLIMAN_MCP_TOKEN}"
+      Authorization: 'Bearer ${GUILLIMAN_MCP_TOKEN}'
 ```
 
 and keep the token value in `~/.hermes/.env` so it never lands in the config file:
@@ -159,10 +166,10 @@ GITHUB_WEBHOOK_ALLOW_UNSIGNED="false" # Local development only: "true" accepts u
 Swagger is **opt-in**: it is served only when `SWAGGER_ENABLED=true`. Any other value, or an unset
 variable, leaves both routes unregistered (they answer `404`).
 
-| Environment | `SWAGGER_ENABLED` | Docs |
-| --- | --- | --- |
+| Environment                                                           | `SWAGGER_ENABLED`           | Docs   |
+| --------------------------------------------------------------------- | --------------------------- | ------ |
 | Local (`bun run start`, `start:dev`, `start:dev:http`, `start:debug`) | set to `true` by the script | Served |
-| Production (Docker image, `start:prod`) | unset | Hidden |
+| Production (Docker image, `start:prod`)                               | unset                       | Hidden |
 
 When enabled, the documentation is available at:
 
@@ -227,10 +234,10 @@ A `userId` in the query or body is still accepted for compatibility, but it is i
 
 Public endpoint for uptime monitors (Uptime Kuma on the monitoring VPS). It runs `SELECT 1` against PostgreSQL and counts a probe slower than 2 seconds as down, so a monitor never hangs.
 
-| Database | Status | Body |
-| --- | --- | --- |
-| Answers | `200` | `{"status":"ok","checks":{"database":"up"}}` |
-| Fails or times out | `503` | `{"status":"error","checks":{"database":"down"}}` |
+| Database           | Status | Body                                              |
+| ------------------ | ------ | ------------------------------------------------- |
+| Answers            | `200`  | `{"status":"ok","checks":{"database":"up"}}`      |
+| Fails or times out | `503`  | `{"status":"error","checks":{"database":"down"}}` |
 
 The response carries `Cache-Control: no-store` and never includes error details. Redis is not checked because the API does not use it.
 

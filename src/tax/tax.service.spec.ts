@@ -19,6 +19,9 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
       transaction: {
         findMany: vi.fn(),
       },
+      initialTaxCredit: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
     } as unknown as PrismaService;
 
     service = new TaxService(prisma);
@@ -95,6 +98,12 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
     const userId = 'user-123';
     const period = '2026-09';
 
+    (prisma.user.findUnique as any).mockResolvedValue({
+      taxRuc: '10705438233',
+    });
+    (prisma.initialTaxCredit.findUnique as any).mockResolvedValue({
+      amount: 2800,
+    });
     (prisma.transaction.findMany as any)
       .mockResolvedValueOnce([
         {
@@ -162,6 +171,8 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
       findUnique = prisma.user.findUnique as unknown as AsyncMock;
       update = prisma.user.update as unknown as AsyncMock;
       findMany.mockResolvedValue([]);
+      // No user row by default: the checklist falls back to no RUC digit.
+      findUnique.mockResolvedValue(null);
     });
 
     describe('tax profile', () => {
@@ -330,6 +341,7 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
               lte: new Date(2026, 11, 31, 23, 59, 59),
             },
           },
+          include: { account: { select: { currency: true } } },
         });
         // 20% of 700,000 = 140,000, capped at 24 UIT = 128,400
         expect(result.fourthCategoryDeduction20).toBe(128400);
@@ -363,7 +375,7 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
     });
 
     describe('monthly checklist', () => {
-      it('detects the Datincorp RHE by amount and skips prior months in January', async () => {
+      it('never detects the RHE by amount, skips prior months in January, and falls back to the 20th without a RUC', async () => {
         findMany.mockResolvedValueOnce([
           {
             type: 'INCOME',
@@ -381,17 +393,25 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
         expect(findMany).toHaveBeenCalledTimes(1);
         expect(checklist.fiscalYear).toBe(2027);
         expect(checklist.month).toBe(1);
-        expect(checklist.datincorpRheIssued).toBe(true);
+        // S4: the amount match is gone; a null note is not a Datincorp RHE.
+        expect(checklist.datincorpRheIssued).toBe(false);
+        expect(checklist.rucLastDigit).toBeNull();
         expect(checklist.calculatedMonthlyAdvanceTax).toBe(326.4);
         expect(checklist.prepaymentsCompensatedYtd).toBe(0);
-        expect(checklist.remainingTaxCredit).toBe(2473.6);
-        expect(checklist.cashPaymentDue).toBe(0);
+        // S4: no global INITIAL_TAX_CREDIT — no row, no credit.
+        expect(checklist.initialTaxCreditAvailable).toBe(0);
+        expect(checklist.remainingTaxCredit).toBe(0);
+        expect(checklist.cashPaymentDue).toBe(326.4);
         // Not in the 2026 SUNAT calendar: the 20th of the month
         expect(checklist.filingDueDate).toBe('2027-01-20');
-        expect(checklist.checklistTasks[2].completed).toBe(true);
+        expect(checklist.checklistTasks[2].completed).toBe(false);
       });
 
       it('asks for a cash payment once the tax credit is used up', async () => {
+        findUnique.mockResolvedValue({ taxRuc: '10705438233' });
+        (
+          prisma.initialTaxCredit.findUnique as unknown as AsyncMock
+        ).mockResolvedValue({ amount: 2800 });
         findMany
           .mockResolvedValueOnce([
             {
@@ -419,6 +439,7 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           type: 'INCOME',
           taxCategory: 'FOURTH_CATEGORY_INCOME',
         };
+        const accountInclude = { account: { select: { currency: true } } };
         expect(findMany).toHaveBeenNthCalledWith(1, {
           where: {
             ...fourthCategoryIncome,
@@ -427,6 +448,7 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
               lte: new Date(2026, 12, 0, 23, 59, 59),
             },
           },
+          include: accountInclude,
         });
         expect(findMany).toHaveBeenNthCalledWith(2, {
           where: {
@@ -436,7 +458,9 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
               lte: new Date(2026, 11, 0, 23, 59, 59),
             },
           },
+          include: accountInclude,
         });
+        expect(checklist.rucLastDigit).toBe(3);
         expect(checklist.datincorpRheIssued).toBe(false);
         expect(checklist.calculatedMonthlyAdvanceTax).toBe(400);
         // 8% of 32,000 already compensated: 2,560 of the 2,800 credit
@@ -519,6 +543,164 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
       expect(summary.remainingTaxCredit).toBe(0);
       // 2,952 - 1,500 (5th withholdings) - 4,000 (4th prepayments)
       expect(summary.projectedBalanceDjAnnual).toBe(-2548);
+    });
+  });
+});
+
+/**
+ * S9 — November 2026 ground truth (L5.1). Fixtures reproduce the two
+ * USD 600 rows on a USD account (SUNAT buy rates 3.398 on 2026-11-16 and
+ * 3.455 on 2026-11-30), a Jan-Oct 4th-category gross of 4080, and Dan's
+ * seeded initial tax credit of 2800 for 2026.
+ */
+describe('TaxService S9 — November 2026 ground truth', () => {
+  let service: TaxService;
+  let prisma: PrismaService;
+
+  const rheNov16 = {
+    id: 'tx-rhe-16',
+    type: 'INCOME',
+    amount: 600,
+    exchangeRate: 3.398,
+    taxCategory: 'FOURTH_CATEGORY_INCOME',
+    taxWithholdingAmount: 0,
+    note: 'RHE Datincorp 16-nov USD 600 @ 3.398 compra',
+    account: { currency: 'USD' },
+  };
+  const rheNov30 = {
+    id: 'tx-rhe-30',
+    type: 'INCOME',
+    amount: 600,
+    exchangeRate: 3.455,
+    taxCategory: 'FOURTH_CATEGORY_INCOME',
+    taxWithholdingAmount: 0,
+    note: 'RHE Datincorp 30-nov USD 600 @ 3.455 compra',
+    account: { currency: 'USD' },
+  };
+  const priorJanOctPen = {
+    id: 'tx-prior',
+    type: 'INCOME',
+    amount: 4080,
+    taxCategory: 'FOURTH_CATEGORY_INCOME',
+    taxWithholdingAmount: 0,
+    note: 'RHE Datincorp enero-octubre',
+    account: { currency: 'PEN' },
+  };
+
+  beforeEach(() => {
+    prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ taxRuc: '10705438233' }),
+      },
+      transaction: {
+        findMany: vi.fn(),
+      },
+      initialTaxCredit: {
+        findUnique: vi.fn().mockResolvedValue({ amount: 2800 }),
+      },
+    } as unknown as PrismaService;
+
+    service = new TaxService(prisma);
+  });
+
+  it('getMonthlyTaxChecklist(2026-11) reports the corrected November numbers', async () => {
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([rheNov16, rheNov30])
+      .mockResolvedValueOnce([priorJanOctPen]);
+
+    const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
+
+    expect(checklist.totalMonthly4thIncome).toBe(4111.8);
+    expect(checklist.calculatedMonthlyAdvanceTax).toBe(328.94);
+    expect(checklist.datincorpRheIssued).toBe(true);
+    expect(checklist.prepaymentsCompensatedYtd).toBe(326.4);
+    expect(checklist.initialTaxCreditAvailable).toBe(2800);
+    // L5.1: 2800 − 326.40 − 328.94 (NOT the spec's double-counted 2048.66)
+    expect(checklist.remainingTaxCredit).toBe(2144.66);
+    expect(checklist.cashPaymentDue).toBe(0);
+    // Digit 3 keeps working through SUNAT_DUE_DATES_2026_DIGIT_3
+    expect(checklist.rucLastDigit).toBe(3);
+    expect(checklist.filingDueDate).toBe('2026-12-18');
+  });
+
+  it('getFiscalSummary(2026) gross is the PEN-converted yearly sum 8191.80', async () => {
+    // calculateProjection yearly rows, then the 3-UIT deductible query
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([priorJanOctPen, rheNov16, rheNov30])
+      .mockResolvedValueOnce([]);
+
+    const summary = await service.getFiscalSummary('user-1', 2026);
+
+    expect(summary.grossIncome4thCategory).toBe(8191.8);
+    expect(summary.initialTaxCredit).toBe(2800);
+    // 8% of 8191.80 compensated
+    expect(summary.prepayments4thCompensated).toBe(655.34);
+    expect(summary.remainingTaxCredit).toBe(2144.66);
+  });
+
+  it('PRESERVE — a PEN-only user keeps the raw-amount math untouched', async () => {
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([
+        {
+          ...rheNov16,
+          amount: 4080,
+          exchangeRate: null,
+          account: { currency: 'PEN' },
+          note: 'RHE Datincorp sin FX',
+        },
+      ])
+      .mockResolvedValueOnce([priorJanOctPen]);
+
+    const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
+
+    expect(checklist.totalMonthly4thIncome).toBe(4080);
+    expect(checklist.calculatedMonthlyAdvanceTax).toBe(326.4);
+    expect(checklist.remainingTaxCredit).toBe(2147.2);
+  });
+
+  it('PRESERVE — VES 4th-category rows keep their raw amount (L3f)', async () => {
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([
+        {
+          ...rheNov16,
+          amount: 800,
+          exchangeRate: 791.66,
+          account: { currency: 'VES' },
+          note: 'Datincorp pagado en VES',
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
+
+    expect(checklist.totalMonthly4thIncome).toBe(800);
+    expect(checklist.calculatedMonthlyAdvanceTax).toBe(64);
+    expect(checklist.datincorpRheIssued).toBe(true);
+  });
+
+  it('PRESERVE — a foreign-digit RUC never matches the digit-3 table and keeps the 20th fallback', async () => {
+    (prisma.user.findUnique as any).mockResolvedValue({
+      taxRuc: '10456789014',
+    });
+    (prisma.transaction.findMany as any).mockResolvedValue([]);
+
+    const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
+
+    expect(checklist.rucLastDigit).toBe(4);
+    expect(checklist.filingDueDate).toBe('2026-11-20');
+  });
+
+  it('queries the initial tax credit for the acting user and fiscal year', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([]);
+
+    await service.getMonthlyChecklist('user-1', '2026-11');
+    await service.getFiscalSummary('user-1', 2026);
+
+    expect(prisma.initialTaxCredit.findUnique).toHaveBeenNthCalledWith(1, {
+      where: { userId_fiscalYear: { userId: 'user-1', fiscalYear: 2026 } },
+    });
+    expect(prisma.initialTaxCredit.findUnique).toHaveBeenNthCalledWith(2, {
+      where: { userId_fiscalYear: { userId: 'user-1', fiscalYear: 2026 } },
     });
   });
 });

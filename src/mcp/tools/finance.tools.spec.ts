@@ -186,6 +186,142 @@ describe('FinanceTools', () => {
     expect(parsed.account_new_balance).toBe(880);
   });
 
+  it('lista transacciones siempre filtradas por el dueño del token (S2)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([]);
+
+    await tools.listTransactions(mockAdmin, {
+      period: '2026-11',
+      search_text: 'datincorp',
+      type: 'INCOME',
+      limit: 25,
+    });
+
+    expect(prisma.transaction.findMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'admin-123',
+        type: 'INCOME',
+        note: { contains: 'datincorp', mode: 'insensitive' },
+        date: {
+          gte: new Date(2026, 10, 1),
+          lte: new Date(2026, 11, 0, 23, 59, 59),
+        },
+      },
+      include: {
+        account: { select: { currency: true } },
+        category: { select: { name: true } },
+      },
+      orderBy: { date: 'desc' },
+      take: 25,
+    });
+  });
+
+  it('aplica los defaults de limit (50) y el techo (200) (S2)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([]);
+
+    await tools.listTransactions(mockAdmin, {});
+    expect((prisma.transaction.findMany as any).mock.calls[0][0].take).toBe(50);
+
+    await tools.listTransactions(mockAdmin, { limit: 5000 });
+    expect((prisma.transaction.findMany as any).mock.calls[1][0].take).toBe(
+      200,
+    );
+  });
+
+  it('proyecta id, currency desde la cuenta (L3c) y amountPEN según L3f (S2)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      {
+        id: 'tx-pen',
+        date: new Date('2026-11-05'),
+        amount: 12345.99,
+        type: 'INCOME',
+        note: 'Salario noviembre',
+        taxCategory: 'FIFTH_CATEGORY_INCOME',
+        taxDocumentType: 'PAYROLL_SLIP',
+        taxDocumentNumber: 'C-001',
+        exchangeRate: null,
+        accountId: 'acc-pen',
+        account: { currency: 'PEN' },
+        category: { name: 'Sueldos' },
+      },
+      {
+        id: 'tx-usd-rate',
+        date: new Date('2026-11-16'),
+        amount: 600,
+        type: 'INCOME',
+        note: 'Datincorp RHE 16-nov',
+        taxCategory: 'FOURTH_CATEGORY_INCOME',
+        taxDocumentType: 'RXH',
+        taxDocumentNumber: 'RHE-001',
+        exchangeRate: 3.398,
+        accountId: 'acc-usd',
+        account: { currency: 'USD' },
+        category: { name: 'Honorarios' },
+      },
+      {
+        id: 'tx-usd-norate',
+        date: new Date('2026-11-02'),
+        amount: 600,
+        type: 'INCOME',
+        note: 'USD sin tasa',
+        taxCategory: 'FOURTH_CATEGORY_INCOME',
+        taxDocumentType: 'NONE',
+        taxDocumentNumber: null,
+        exchangeRate: null,
+        accountId: 'acc-usd',
+        account: { currency: 'USD' },
+        category: null,
+      },
+      {
+        id: 'tx-vessel',
+        date: new Date('2026-11-03'),
+        amount: 800,
+        type: 'EXPENSE',
+        note: 'Pago en Venezuela',
+        taxCategory: 'NONE',
+        taxDocumentType: 'NONE',
+        taxDocumentNumber: null,
+        exchangeRate: 791.66,
+        accountId: 'acc-ves',
+        account: { currency: 'VES' },
+        category: null,
+      },
+    ]);
+
+    const res = await tools.listTransactions(mockAdmin, { period: '2026-11' });
+    const parsed = JSON.parse(res.content[0].text);
+
+    expect(parsed.count).toBe(4);
+    expect(parsed.transactions.map((t: { id: string }) => t.id)).toEqual([
+      'tx-pen',
+      'tx-usd-rate',
+      'tx-usd-norate',
+      'tx-vessel',
+    ]);
+
+    expect(parsed.transactions[0]).toEqual({
+      id: 'tx-pen',
+      date: '2026-11-05T00:00:00.000Z',
+      amount: 12345.99,
+      currency: 'PEN',
+      type: 'INCOME',
+      note: 'Salario noviembre',
+      category: 'Sueldos',
+      taxCategory: 'FIFTH_CATEGORY_INCOME',
+      taxDocumentType: 'PAYROLL_SLIP',
+      taxDocumentNumber: 'C-001',
+      accountId: 'acc-pen',
+      amountPEN: 12345.99,
+    });
+
+    // exchangeRate aparece solo cuando está seteado (S2)
+    expect(parsed.transactions[1].exchangeRate).toBe(3.398);
+    expect(parsed.transactions[1].amountPEN).toBe(2038.8);
+    expect('exchangeRate' in parsed.transactions[2]).toBe(false);
+    expect(parsed.transactions[2].amountPEN).toBeNull();
+    // VES: su exchangeRate es VES/USD, no PEN (L3f): no convierte amountPEN
+    expect(parsed.transactions[3].amountPEN).toBeNull();
+  });
+
   it('registra abono a deuda con consistencia transaccional', async () => {
     (prisma.account.findUnique as any).mockResolvedValue({
       id: 'acc-source',

@@ -28,8 +28,8 @@ The Guilliman backend ships a native MCP server that exposes the Tique financial
 
 | Transport | How it is reached | Tools | Acting user |
 | --- | --- | --- | --- |
-| **Streamable HTTP** (remote) | `POST /api/v1/mcp` with `Authorization: Bearer <MCP token>` | The 5 read-only tools | The owner of the MCP token used in the request |
-| **stdio** (local) | `bun run mcp:start` | All 7 tools | `MCP_USER_ID`, else `MCP_USER_EMAIL`, else the first active `ADMIN` |
+| **Streamable HTTP** (remote) | `POST /api/v1/mcp` with `Authorization: Bearer <MCP token>` | The 6 read-only tools | The owner of the MCP token used in the request |
+| **stdio** (local) | `bun run mcp:start` | All 8 tools | `MCP_USER_ID`, else `MCP_USER_EMAIL`, else the first active `ADMIN` |
 
 ### Exposed Tools
 
@@ -38,8 +38,9 @@ The Guilliman backend ships a native MCP server that exposes the Tique financial
 3. `tique_simulate_tax_scenario`: Simulated tax impact of changes in income and deductible expenses within the 3 UIT cap.
 4. `tique_get_net_worth_and_liquidity`: Multi-currency consolidation (USD, PEN, VES) of assets, liabilities, and cards.
 5. `tique_get_budget_audit`: 50/30/20 budget audit and detection of small recurring expenses.
-6. `tique_create_transaction` (stdio only): Transaction entry with 3 UIT fiscal traceability.
-7. `tique_record_debt_payment` (stdio only): Payment against loans or cards with transactional consistency.
+6. `tique_list_transactions`: Transaction rows for the token owner with optional `period` (YYYY-MM), case-insensitive `search_text` on the note, `type` filter, and `limit` (default 50, max 200). Each row carries the account `currency` and `amountPEN` (the L3f conversion: PEN as-is, USD × stored rate, null otherwise).
+7. `tique_create_transaction` (stdio only): Transaction entry with 3 UIT fiscal traceability.
+8. `tique_record_debt_payment` (stdio only): Payment against loans or cards with transactional consistency.
 
 Remote access is **read-only**: the two write tools never appear in `tools/list` over HTTP, and calling them through that route changes nothing.
 
@@ -99,7 +100,7 @@ Hermes has no hot reload: restart it after changing either file. Its tools then 
 
 ### Local stdio (unchanged)
 
-`bun run mcp:start` serves all 7 tools, writes included, over stdio. The acting user resolves from `MCP_USER_ID`, then `MCP_USER_EMAIL`, then the first active `ADMIN`, and must be an active `ADMIN`. A local MCP client starts it directly:
+`bun run mcp:start` serves all 8 tools, writes included, over stdio. The acting user resolves from `MCP_USER_ID`, then `MCP_USER_EMAIL`, then the first active `ADMIN`, and must be an active `ADMIN`. A local MCP client starts it directly:
 
 ```json
 {

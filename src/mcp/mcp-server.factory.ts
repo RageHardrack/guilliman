@@ -11,6 +11,7 @@ import {
   GetFiscalSummarySchema,
   GetMonthlyTaxChecklistSchema,
   GetNetWorthAndLiquiditySchema,
+  ListTransactionsSchema,
   RecordDebtPaymentSchema,
   SimulateTaxScenarioSchema,
 } from './schemas/tool-inputs.schema';
@@ -21,13 +22,14 @@ import {
  */
 export type McpToolset = 'read-only' | 'stdio';
 
-/** The five read tools `tools/list` shows over HTTP (S6). */
+/** The six read tools `tools/list` shows over HTTP (S6, S2). */
 export const MCP_READ_ONLY_TOOL_NAMES = [
   'tique_get_fiscal_summary',
   'tique_get_monthly_tax_checklist',
   'tique_simulate_tax_scenario',
   'tique_get_net_worth_and_liquidity',
   'tique_get_budget_audit',
+  'tique_list_transactions',
 ] as const;
 
 /** The two write tools, stdio only (S6, S7). */
@@ -99,6 +101,13 @@ export class McpServerFactory {
       'Audita egresos mensuales bajo la regla presupuestaria 50/30/20 y detecta gastos hormiga no esenciales.',
       GetBudgetAuditSchema,
       async (args) => this.financeTools.getBudgetAudit(actor, args),
+    );
+
+    server.tool(
+      'tique_list_transactions',
+      'Lista transacciones del dueño del token con filtros de período (YYYY-MM), búsqueda en la nota y tipo, incluyendo moneda de la cuenta y su conversión a PEN cuando hay tasa.',
+      ListTransactionsSchema,
+      async (args) => this.financeTools.listTransactions(actor, args),
     );
 
     if (toolset === 'stdio') {

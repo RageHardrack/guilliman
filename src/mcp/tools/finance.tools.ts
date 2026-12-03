@@ -3,7 +3,12 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { TaxCategory, TaxDeductionType } from '@prisma/client';
 
 import type { McpActor } from '../mcp-actor';
+import { toPenAmount } from '../../common/domain/pen-conversion';
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
+
+/** S2: the row cap of `tique_list_transactions` matches its schema. */
+const LIST_TRANSACTIONS_DEFAULT_LIMIT = 50;
+const LIST_TRANSACTIONS_MAX_LIMIT = 200;
 
 @Injectable()
 export class FinanceTools {
@@ -244,6 +249,95 @@ export class FinanceTools {
         {
           type: 'text' as const,
           text: JSON.stringify(auditResult, null, 2),
+        },
+      ],
+    };
+  }
+
+  /**
+   * S2: read-only transaction listing for the token owner only. Filters:
+   * `period` (YYYY-MM), case-insensitive `search_text` on the note, and
+   * `type`. Every row carries the account currency (L3c) and the L3f
+   * `amountPEN`, which is null when no PEN conversion applies.
+   */
+  async listTransactions(
+    adminUser: McpActor,
+    args: {
+      period?: string;
+      search_text?: string;
+      type?: 'INCOME' | 'EXPENSE' | 'TRANSFER';
+      limit?: number;
+    },
+  ) {
+    const where: Record<string, unknown> = { userId: adminUser.id };
+
+    if (args.period) {
+      const [yearStr, monthStr] = args.period.split('-');
+      const year = parseInt(yearStr, 10);
+      const month = parseInt(monthStr, 10);
+      where.date = {
+        gte: new Date(year, month - 1, 1),
+        lte: new Date(year, month, 0, 23, 59, 59),
+      };
+    }
+
+    if (args.type) {
+      where.type = args.type;
+    }
+
+    if (args.search_text) {
+      where.note = { contains: args.search_text, mode: 'insensitive' };
+    }
+
+    const take = Math.min(
+      Math.max(args.limit ?? LIST_TRANSACTIONS_DEFAULT_LIMIT, 1),
+      LIST_TRANSACTIONS_MAX_LIMIT,
+    );
+
+    const transactions = await this.prisma.transaction.findMany({
+      where,
+      include: {
+        account: { select: { currency: true } },
+        category: { select: { name: true } },
+      },
+      orderBy: { date: 'desc' },
+      take,
+    });
+
+    const rows = transactions.map((tx) => ({
+      id: tx.id,
+      date: tx.date,
+      amount: tx.amount,
+      currency: tx.account?.currency ?? null,
+      type: tx.type,
+      note: tx.note,
+      category: tx.category?.name ?? null,
+      taxCategory: tx.taxCategory,
+      taxDocumentType: tx.taxDocumentType,
+      taxDocumentNumber: tx.taxDocumentNumber,
+      ...(tx.exchangeRate != null && { exchangeRate: tx.exchangeRate }),
+      accountId: tx.accountId,
+      amountPEN: toPenAmount(tx),
+    }));
+
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              period: args.period ?? null,
+              filters: {
+                search_text: args.search_text ?? null,
+                type: args.type ?? null,
+              },
+              limit: take,
+              count: rows.length,
+              transactions: rows,
+            },
+            null,
+            2,
+          ),
         },
       ],
     };

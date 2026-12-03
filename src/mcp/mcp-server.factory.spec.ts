@@ -54,6 +54,9 @@ describe('McpServerFactory', () => {
       getBudgetAudit: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"period":"2026-09"}' }],
       }),
+      listTransactions: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"count":0,"transactions":[]}' }],
+      }),
       createTransaction: vi.fn(),
       recordDebtPayment: vi.fn(),
     } as unknown as FinanceTools;
@@ -74,24 +77,24 @@ describe('McpServerFactory', () => {
     return client;
   }
 
-  it('registra exactamente las 5 herramientas de lectura', async () => {
+  it('registra exactamente las 6 herramientas de lectura', async () => {
     const client = await connect('read-only');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_READ_ONLY_TOOL_NAMES].sort(),
     );
-    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(5);
+    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(6);
   });
 
-  it('registra las 7 herramientas para stdio', async () => {
+  it('registra las 8 herramientas para stdio', async () => {
     const client = await connect('stdio');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(7);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(8);
   });
 
   it('ejecuta las herramientas de lectura como el usuario del servidor', async () => {

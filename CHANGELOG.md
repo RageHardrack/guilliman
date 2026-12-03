@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **mcp**: read-only tool `tique_list_transactions`, registered in both toolsets (HTTP read-only and stdio) and added to `MCP_READ_ONLY_TOOL_NAMES`, so `tools/list` over HTTP now shows 6 tools. Inputs: `period` (`YYYY-MM`, optional), `search_text` (optional, case-insensitive match on the transaction note), `type` (`INCOME|EXPENSE|TRANSFER`, optional) and `limit` (default 50, max 200). Every row is scoped to the token owner and reports `id`, `date`, `amount`, the account `currency`, `type`, `note`, `category`, the tax metadata (`taxCategory`, `taxDocumentType`, `taxDocumentNumber`), `exchangeRate` when set, `accountId`, and `amountPEN`.
+- **common**: pure PEN-conversion helper (`toPenAmount` / `penOrRawAmount`): a PEN account's amount is already PEN; a USD amount converts with the stored PEN-per-USD `exchangeRate` rounded to 2 decimals; VES rows (whose rate is VES-per-USD) and USD rows without a rate stay unconverted.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

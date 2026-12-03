@@ -55,6 +55,37 @@ export const GetBudgetAuditSchema = {
     .describe("Período a auditar en formato YYYY-MM (ej. '2026-09')"),
 };
 
+/**
+ * S2: read-only listing. `limit` defaults to 50 and never exceeds 200; the
+ * tool itself clamps again for direct (non-schema) callers.
+ */
+export const ListTransactionsSchema = {
+  period: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe("Filtro de mes en formato YYYY-MM (ej. '2026-11', opcional)"),
+  search_text: z
+    .string()
+    .min(1, 'La búsqueda no puede estar vacía')
+    .optional()
+    .describe('Texto a buscar en la nota de la transacción (case-insensitive)'),
+  type: z
+    .enum(['INCOME', 'EXPENSE', 'TRANSFER'])
+    .optional()
+    .describe('Filtro por tipo de movimiento (opcional)'),
+  limit: z
+    .number()
+    .int('El límite debe ser un número entero')
+    .positive('El límite debe ser mayor a 0')
+    .max(200, 'El límite máximo es 200')
+    .default(50)
+    .describe('Máximo de filas a retornar (default 50, tope 200)'),
+};
+
 export const CreateTransactionSchema = {
   account_id: z
     .string()

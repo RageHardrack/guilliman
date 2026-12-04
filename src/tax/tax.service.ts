@@ -4,20 +4,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { lastRucDigit } from './domain/ruc-digit';
+import { penOrRawAmount } from '../common/domain/pen-conversion';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { UpdateTaxProfileDto } from './infrastructure/dtos/update-tax-profile.dto';
+import {
+  SUNAT_DUE_DATES_2026_DIGIT_3,
+  UIT_2026,
+} from './domain/tax-rules.constant';
 import {
   TaxDeductibleItem,
   TaxProjectionResult,
 } from './domain/tax-projection.entity';
-import {
-  DATINCORP_MONTHLY_ADVANCE_TAX,
-  DATINCORP_MONTHLY_GROSS,
-  INITIAL_TAX_CREDIT_2026,
-  RUC_LAST_DIGIT,
-  SUNAT_DUE_DATES_2026_DIGIT_3,
-  UIT_2026,
-} from './domain/tax-rules.constant';
 
 // Parámetros históricos de UIT por año fiscal en Perú
 /** A monthly tax period: four-digit year and a month from 01 to 12. */
@@ -39,9 +37,11 @@ export interface MonthlyTaxChecklistResult {
   period: string;
   fiscalYear: number;
   month: number;
-  rucLastDigit: number;
+  /** S4: derived from `User.taxRuc`; null when the user has no usable RUC. */
+  rucLastDigit: number | null;
   filingDueDate: string;
   datincorpRheIssued: boolean;
+  /** S4: gross of the datincorp RHE rows detected in the period (PEN). */
   datincorpExpectedGross: number;
   calculatedMonthlyAdvanceTax: number;
   totalMonthly4thIncome: number;
@@ -165,6 +165,17 @@ export class TaxService {
     });
   }
 
+  /**
+   * S4: the carried tax credit is a per-user, per-fiscal-year row (seeded by
+   * `prisma/seed.ts`), never a global constant. No row means no credit.
+   */
+  private async getInitialTaxCredit(userId: string, fiscalYear: number) {
+    const row = await this.prisma.initialTaxCredit.findUnique({
+      where: { userId_fiscalYear: { userId, fiscalYear } },
+    });
+    return row?.amount ?? 0;
+  }
+
   async calculateProjection(
     userId: string,
     year: number,
@@ -178,6 +189,9 @@ export class TaxService {
         userId,
         date: { gte: startDate, lte: endDate },
       },
+      // S4/L3f: 4th-category gross is summed in PEN when the account and a
+      // stored PEN-per-USD rate make the conversion usable.
+      include: { account: { select: { currency: true } } },
     });
 
     // 1. Acumular Ingresos de 4ta y 5ta Categoría
@@ -189,7 +203,7 @@ export class TaxService {
     for (const tx of transactions) {
       if (tx.type === 'INCOME') {
         if (tx.taxCategory === 'FOURTH_CATEGORY_INCOME') {
-          grossFourthCategory += tx.amount;
+          grossFourthCategory += penOrRawAmount(tx);
           fourthCategoryWithholdings += tx.taxWithholdingAmount || 0;
         } else if (tx.taxCategory === 'FIFTH_CATEGORY_INCOME') {
           grossFifthCategory += tx.amount;
@@ -384,7 +398,16 @@ export class TaxService {
     const startOfMonth = new Date(fiscalYear, month - 1, 1);
     const endOfMonth = new Date(fiscalYear, month, 0, 23, 59, 59);
 
-    // Get 4th category transactions for this specific month
+    // S4: the RUC digit is the user's own, derived from User.taxRuc. Without
+    // a usable RUC there is no due-date match and the day-20 fallback applies.
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { taxRuc: true },
+    });
+    const rucLastDigit = lastRucDigit(user?.taxRuc);
+
+    // Get 4th category transactions for this specific month, with the
+    // account currency so the sums are PEN-converted (L3f).
     const monthlyTxs = await this.prisma.transaction.findMany({
       where: {
         userId,
@@ -392,25 +415,28 @@ export class TaxService {
         taxCategory: 'FOURTH_CATEGORY_INCOME',
         date: { gte: startOfMonth, lte: endOfMonth },
       },
+      include: { account: { select: { currency: true } } },
     });
 
     const totalMonthly4thIncome = monthlyTxs.reduce(
-      (sum, tx) => sum + tx.amount,
+      (sum, tx) => sum + penOrRawAmount(tx),
       0,
     );
 
-    // Check if Datincorp RHE is registered
-    const datincorpTx = monthlyTxs.find(
-      (tx) =>
-        (tx.note || '').toLowerCase().includes('datincorp') ||
-        tx.amount === DATINCORP_MONTHLY_GROSS,
+    // S4: the RHE is detected by the note (the monthly query already pins
+    // taxCategory = FOURTH_CATEGORY_INCOME). The amount never identifies it.
+    const datincorpTxs = monthlyTxs.filter((tx) =>
+      (tx.note || '').toLowerCase().includes('datincorp'),
     );
-    const datincorpRheIssued = !!datincorpTx;
+    const datincorpRheIssued = datincorpTxs.length > 0;
+    const datincorpExpectedGross =
+      Math.round(
+        datincorpTxs.reduce((sum, tx) => sum + penOrRawAmount(tx), 0) * 100,
+      ) / 100;
 
-    // Calculate monthly advance payment (8%)
+    // Calculate monthly advance payment (8% of the PEN-converted income)
     const calculatedMonthlyAdvanceTax =
-      Math.round(totalMonthly4thIncome * 0.08 * 100) / 100 ||
-      (datincorpRheIssued ? DATINCORP_MONTHLY_ADVANCE_TAX : 0);
+      Math.round(totalMonthly4thIncome * 0.08 * 100) / 100;
 
     // Calculate compensated prepayments in previous months of the same year
     const startOfYear = new Date(fiscalYear, 0, 1);
@@ -425,12 +451,19 @@ export class TaxService {
           taxCategory: 'FOURTH_CATEGORY_INCOME',
           date: { gte: startOfYear, lte: previousMonthEnd },
         },
+        include: { account: { select: { currency: true } } },
       });
-      const prior4thTotal = priorTxs.reduce((sum, tx) => sum + tx.amount, 0);
+      const prior4thTotal = priorTxs.reduce(
+        (sum, tx) => sum + penOrRawAmount(tx),
+        0,
+      );
       prepaymentsCompensatedYtd = Math.round(prior4thTotal * 0.08 * 100) / 100;
     }
 
-    const initialTaxCreditAvailable = INITIAL_TAX_CREDIT_2026;
+    const initialTaxCreditAvailable = await this.getInitialTaxCredit(
+      userId,
+      fiscalYear,
+    );
     const remainingTaxCredit = Math.max(
       0,
       Math.round(
@@ -452,14 +485,15 @@ export class TaxService {
         : 0;
 
     const filingDueDate =
-      SUNAT_DUE_DATES_2026_DIGIT_3[period] || `${fiscalYear}-${monthStr}-20`;
+      (rucLastDigit === 3 && SUNAT_DUE_DATES_2026_DIGIT_3[period]) ||
+      `${fiscalYear}-${monthStr}-20`;
 
     const checklistTasks = [
       {
         id: 'RHE_ISSUANCE',
         title: 'Emisión de RHE Datincorp',
         completed: datincorpRheIssued,
-        description: `Emitir RHE electrónico por S/ ${DATINCORP_MONTHLY_GROSS.toFixed(2)} sin retención.`,
+        description: `Emitir RHE electrónico por la renta bruta de 4ta categoría del período (S/ ${totalMonthly4thIncome.toFixed(2)}) sin retención.`,
       },
       {
         id: 'FV_616_DECLARATION',
@@ -479,10 +513,10 @@ export class TaxService {
       period,
       fiscalYear,
       month,
-      rucLastDigit: RUC_LAST_DIGIT,
+      rucLastDigit,
       filingDueDate,
       datincorpRheIssued,
-      datincorpExpectedGross: DATINCORP_MONTHLY_GROSS,
+      datincorpExpectedGross,
       calculatedMonthlyAdvanceTax,
       totalMonthly4thIncome: Math.round(totalMonthly4thIncome * 100) / 100,
       initialTaxCreditAvailable,
@@ -590,7 +624,8 @@ export class TaxService {
     // Calculate advance prepayments compensated
     const prepayments4thCompensated =
       Math.round(projection.grossFourthCategory * 0.08 * 100) / 100;
-    const initialTaxCredit = INITIAL_TAX_CREDIT_2026;
+    // S4: per-user credit from initial_tax_credits, not a global constant.
+    const initialTaxCredit = await this.getInitialTaxCredit(userId, year);
     const remainingTaxCredit = Math.max(
       0,
       Math.round((initialTaxCredit - prepayments4thCompensated) * 100) / 100,

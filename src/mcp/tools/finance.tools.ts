@@ -4,10 +4,22 @@ import { TaxCategory, TaxDeductionType } from '@prisma/client';
 
 import type { McpActor } from '../mcp-actor';
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
+import {
+  penOrRawAmount,
+  toPenAmount,
+} from '../../common/domain/pen-conversion';
+import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
+
+/** S2: the row cap of `tique_list_transactions` matches its schema. */
+const LIST_TRANSACTIONS_DEFAULT_LIMIT = 50;
+const LIST_TRANSACTIONS_MAX_LIMIT = 200;
 
 @Injectable()
 export class FinanceTools {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly resolveExchangeRate: ResolveTransactionExchangeRateUseCase,
+  ) {}
 
   async getNetWorthAndLiquidity(
     adminUser: McpActor,
@@ -154,6 +166,7 @@ export class FinanceTools {
       },
       include: {
         category: true,
+        account: { select: { currency: true } },
       },
     });
 
@@ -174,7 +187,9 @@ export class FinanceTools {
 
     for (const tx of transactions) {
       if (tx.type === 'INCOME') {
-        totalIncome += tx.amount;
+        // L5.2: income counts in PEN when the row carries a usable stored
+        // rate; rows without one keep being summed with their raw amount.
+        totalIncome += penOrRawAmount(tx);
       } else if (tx.type === 'EXPENSE') {
         totalExpense += tx.amount;
 
@@ -249,6 +264,95 @@ export class FinanceTools {
     };
   }
 
+  /**
+   * S2: read-only transaction listing for the token owner only. Filters:
+   * `period` (YYYY-MM), case-insensitive `search_text` on the note, and
+   * `type`. Every row carries the account currency (L3c) and the L3f
+   * `amountPEN`, which is null when no PEN conversion applies.
+   */
+  async listTransactions(
+    adminUser: McpActor,
+    args: {
+      period?: string;
+      search_text?: string;
+      type?: 'INCOME' | 'EXPENSE' | 'TRANSFER';
+      limit?: number;
+    },
+  ) {
+    const where: Record<string, unknown> = { userId: adminUser.id };
+
+    if (args.period) {
+      const [yearStr, monthStr] = args.period.split('-');
+      const year = parseInt(yearStr, 10);
+      const month = parseInt(monthStr, 10);
+      where.date = {
+        gte: new Date(year, month - 1, 1),
+        lte: new Date(year, month, 0, 23, 59, 59),
+      };
+    }
+
+    if (args.type) {
+      where.type = args.type;
+    }
+
+    if (args.search_text) {
+      where.note = { contains: args.search_text, mode: 'insensitive' };
+    }
+
+    const take = Math.min(
+      Math.max(args.limit ?? LIST_TRANSACTIONS_DEFAULT_LIMIT, 1),
+      LIST_TRANSACTIONS_MAX_LIMIT,
+    );
+
+    const transactions = await this.prisma.transaction.findMany({
+      where,
+      include: {
+        account: { select: { currency: true } },
+        category: { select: { name: true } },
+      },
+      orderBy: { date: 'desc' },
+      take,
+    });
+
+    const rows = transactions.map((tx) => ({
+      id: tx.id,
+      date: tx.date,
+      amount: tx.amount,
+      currency: tx.account?.currency ?? null,
+      type: tx.type,
+      note: tx.note,
+      category: tx.category?.name ?? null,
+      taxCategory: tx.taxCategory,
+      taxDocumentType: tx.taxDocumentType,
+      taxDocumentNumber: tx.taxDocumentNumber,
+      ...(tx.exchangeRate != null && { exchangeRate: tx.exchangeRate }),
+      accountId: tx.accountId,
+      amountPEN: toPenAmount(tx),
+    }));
+
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              period: args.period ?? null,
+              filters: {
+                search_text: args.search_text ?? null,
+                type: args.type ?? null,
+              },
+              limit: take,
+              count: rows.length,
+              transactions: rows,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  }
+
   async createTransaction(
     adminUser: McpActor,
     args: {
@@ -304,6 +408,18 @@ export class FinanceTools {
 
     const delta = args.type === 'INCOME' ? args.amount : -args.amount;
 
+    // S3: the same rule the REST path applies, on the account currency the tool
+    // just loaded. A USD INCOME stores SUNAT's buy rate for its date; every
+    // other movement keeps today's behavior (no rate, exactly as before).
+    const exchangeRate = await this.resolveExchangeRate.execute({
+      userId: adminUser.id,
+      accountId: args.account_id,
+      type: args.type,
+      exchangeRate: null,
+      date: txDate,
+      accountCurrency: account.currency,
+    });
+
     const result = await this.prisma.$transaction(async (tx) => {
       const newTx = await tx.transaction.create({
         data: {
@@ -311,6 +427,7 @@ export class FinanceTools {
           accountId: args.account_id,
           categoryId: categoryId || null,
           amount: args.amount,
+          exchangeRate,
           type: args.type,
           note: args.description,
           date: txDate,

@@ -196,7 +196,7 @@ const closeHarness = async (harness: Harness | undefined): Promise<void> => {
 /**
  * S2/S4/S5/S6/S7 over the real HTTP surface and the real module graph: the
  * genuine `McpTokenService.verify` guards the route, which answers only with
- * the five read tools and always as the token owner. Only Prisma and the token
+ * the six read tools and always as the token owner. Only Prisma and the token
  * store are faked, so no database is touched.
  */
 describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
@@ -252,7 +252,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
     expect(body.result.protocolVersion).toBe('2025-06-18');
   });
 
-  it('tools/list expone exactamente las 5 herramientas de lectura', async () => {
+  it('tools/list expone exactamente las 6 herramientas de lectura', async () => {
     const res = await post(rpc(2, 'tools/list', {}), TOKEN_A);
 
     expect(res.statusCode).toBe(200);
@@ -260,7 +260,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
       (tool: { name: string }) => tool.name,
     );
     expect([...names].sort()).toEqual([...MCP_READ_ONLY_TOOL_NAMES].sort());
-    expect(names).toHaveLength(5);
+    expect(names).toHaveLength(6);
     expect(names).not.toContain('tique_create_transaction');
     expect(names).not.toContain('tique_record_debt_payment');
   });

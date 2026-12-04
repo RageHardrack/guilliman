@@ -87,26 +87,27 @@ enum Role {
 }
 
 model User {
-  id                String         @id @default(uuid())
-  email             String         @unique
-  password          String
-  name              String?
-  role              Role           @default(USER)
-  isActive          Boolean        @default(true)
-  taxProfileEnabled Boolean        @default(false)
-  taxCountry        String         @default("PE")
-  taxRuc            String?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
-  accounts          Account[]
-  categories        Category[]
-  transactions      Transaction[]
-  budgets           Budget[]
-  subscriptions     Subscription[]
-  savingsGoals      SavingsGoal[]
-  loans             Loan[]
+  id                   String                @id @default(uuid())
+  email                String                @unique
+  password             String
+  name                 String?
+  role                 Role                  @default(USER)
+  isActive             Boolean               @default(true)
+  taxProfileEnabled    Boolean               @default(false)
+  taxCountry           String                @default("PE")
+  taxRuc               String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  accounts             Account[]
+  categories           Category[]
+  transactions         Transaction[]
+  budgets              Budget[]
+  subscriptions        Subscription[]
+  savingsGoals         SavingsGoal[]
+  loans                Loan[]
   transactionTemplates TransactionTemplate[]
-  mcpTokens              McpToken[]
+  initialTaxCredits    InitialTaxCredit[]
+  mcpTokens            McpToken[]
 
   @@map("users")
 }
@@ -131,18 +132,18 @@ model SavingsGoal {
 }
 
 model Account {
-  id                      String         @id @default(uuid())
-  userId                  String
-  name                    String
-  type                    AccountType    @default(CHECKING)
-  balance                 Float          @default(0.0)
-  currency                String         @default("USD")
-  createdAt               DateTime       @default(now())
-  updatedAt               DateTime       @updatedAt
-  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions            Transaction[]  @relation("SourceAccount")
-  destinationTransactions Transaction[]  @relation("DestinationAccount")
-  subscriptions           Subscription[]
+  id                           String                @id @default(uuid())
+  userId                       String
+  name                         String
+  type                         AccountType           @default(CHECKING)
+  balance                      Float                 @default(0.0)
+  currency                     String                @default("USD")
+  createdAt                    DateTime              @default(now())
+  updatedAt                    DateTime              @updatedAt
+  user                         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions                 Transaction[]         @relation("SourceAccount")
+  destinationTransactions      Transaction[]         @relation("DestinationAccount")
+  subscriptions                Subscription[]
   templateSourceTemplates      TransactionTemplate[] @relation("TemplateSourceAccount")
   templateDestinationTemplates TransactionTemplate[] @relation("TemplateDestinationAccount")
 
@@ -150,24 +151,24 @@ model Account {
 }
 
 model Category {
-  id               String           @id @default(uuid())
-  userId           String
-  name             String
-  icon             String?
-  color            String?
-  type             CategoryType     @default(EXPENSE)
-  parentId         String?
-  taxCategory      TaxCategory      @default(NONE)
-  taxDeductionType TaxDeductionType @default(NONE)
-  budgetGroup      BudgetGroup      @default(UNASSIGNED)
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent           Category?        @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
-  subcategories    Category[]       @relation("CategoryHierarchy")
-  transactions     Transaction[]
-  budgets          Budget[]
-  subscriptions    Subscription[]
+  id                   String                @id @default(uuid())
+  userId               String
+  name                 String
+  icon                 String?
+  color                String?
+  type                 CategoryType          @default(EXPENSE)
+  parentId             String?
+  taxCategory          TaxCategory           @default(NONE)
+  taxDeductionType     TaxDeductionType      @default(NONE)
+  budgetGroup          BudgetGroup           @default(UNASSIGNED)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent               Category?             @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  subcategories        Category[]            @relation("CategoryHierarchy")
+  transactions         Transaction[]
+  budgets              Budget[]
+  subscriptions        Subscription[]
   transactionTemplates TransactionTemplate[]
 
   @@map("categories")
@@ -190,22 +191,22 @@ model Budget {
 }
 
 model Subscription {
-  id          String              @id @default(uuid())
-  userId      String
-  accountId   String
-  categoryId  String?
-  name        String
-  amount      Float
+  id                 String              @id @default(uuid())
+  userId             String
+  accountId          String
+  categoryId         String?
+  name               String
+  amount             Float
   currency           String              @default("USD")
   frequency          RecurrenceFrequency @default(MONTHLY)
   customIntervalDays Int?
   nextDueDate        DateTime
-  isActive    Boolean             @default(true)
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  account     Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  category    Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account            Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  category           Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   @@map("subscriptions")
 }
@@ -283,6 +284,27 @@ model McpToken {
   @@map("mcp_tokens")
 }
 
+/**
+ * Per-user initial tax credit (saldo a favor de arrastre) for one fiscal
+ * year (S4). Replaces the old global INITIAL_TAX_CREDIT_2026 assumption:
+ * users without a row simply have no carried credit. The table is created
+ * on deploy by `prisma db push` (this repo keeps no migrations), and
+ * `bun prisma/seed.ts` upserts the owner's known values.
+ */
+model InitialTaxCredit {
+  id         String   @id @default(uuid())
+  userId     String
+  fiscalYear Int
+  amount     Float
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fiscalYear])
+  @@map("initial_tax_credits")
+}
+
 model Loan {
   id              String     @id @default(uuid())
   userId          String
@@ -320,8 +342,8 @@ model LoanPayment {
 model ExchangeRate {
   id        String   @id @default(uuid())
   currency  String   @unique // e.g. 'PEN', 'VES'
-  rate      Float    // USD to Currency (e.g. 3.356 for PEN, 791.66 for VES)
-  source    String   // 'SUNAT', 'BCV', 'MANUAL'
+  rate      Float // USD to Currency (e.g. 3.356 for PEN, 791.66 for VES)
+  source    String // 'SUNAT', 'BCV', 'MANUAL'
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
 

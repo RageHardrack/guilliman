@@ -13,7 +13,11 @@ export interface CreateTransactionData {
   categoryId?: string;
   amount: number;
   destinationAmount?: number;
-  exchangeRate?: number;
+  /**
+   * PEN per USD for a USD row (S3). `null` means the row carries no rate, which
+   * is what the store keeps when no rate applies or none could be resolved.
+   */
+  exchangeRate?: number | null;
   type: TransactionType;
   date?: Date;
   note?: string;

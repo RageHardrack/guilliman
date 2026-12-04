@@ -36,7 +36,8 @@ export class UpdateTransactionDto {
 
   @ApiPropertyOptional({
     example: 3.75,
-    description: 'Tipo de cambio aplicado en la transferencia',
+    description:
+      'Tipo de cambio en PEN por USD. Actualizar una transacción nunca vuelve a consultar SUNAT: escribe el valor nuevo o ponlo en null.',
   })
   exchangeRate?: number;
 

@@ -75,7 +75,7 @@ describe('McpServerService (stdio)', () => {
     );
   });
 
-  it('expone las 7 herramientas al usuario resuelto por el entorno', async () => {
+  it('expone las 8 herramientas al usuario resuelto por el entorno', async () => {
     const [clientLeg, serverLeg] = InMemoryTransport.createLinkedPair();
     await service.startStdioServer(serverLeg);
 
@@ -86,12 +86,12 @@ describe('McpServerService (stdio)', () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(7);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(8);
     expect(
       tools
         .map((tool) => tool.name)
         .filter((name) => name.startsWith('tique_')),
-    ).toHaveLength(7);
+    ).toHaveLength(8);
 
     await client.callTool({
       name: 'tique_create_transaction',

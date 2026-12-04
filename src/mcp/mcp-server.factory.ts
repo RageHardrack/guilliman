@@ -11,6 +11,7 @@ import {
   GetFiscalSummarySchema,
   GetMonthlyTaxChecklistSchema,
   GetNetWorthAndLiquiditySchema,
+  ListTransactionsSchema,
   RecordDebtPaymentSchema,
   SimulateTaxScenarioSchema,
 } from './schemas/tool-inputs.schema';
@@ -21,13 +22,14 @@ import {
  */
 export type McpToolset = 'read-only' | 'stdio';
 
-/** The five read tools `tools/list` shows over HTTP (S6). */
+/** The six read tools `tools/list` shows over HTTP (S6, S2). */
 export const MCP_READ_ONLY_TOOL_NAMES = [
   'tique_get_fiscal_summary',
   'tique_get_monthly_tax_checklist',
   'tique_simulate_tax_scenario',
   'tique_get_net_worth_and_liquidity',
   'tique_get_budget_audit',
+  'tique_list_transactions',
 ] as const;
 
 /** The two write tools, stdio only (S6, S7). */
@@ -75,7 +77,7 @@ export class McpServerFactory {
 
     server.tool(
       'tique_get_monthly_tax_checklist',
-      'Consulta el estado de obligaciones fiscales del mes (emisión RHE Datincorp, pago a cuenta 8%, saldo a favor y vencimiento según RUC dígito 3).',
+      'Consulta el estado de obligaciones fiscales del mes (emisión RHE Datincorp, pago a cuenta 8% sobre la renta de 4ta categoría convertida a PEN, saldo a favor por usuario y vencimiento según el último dígito del RUC del usuario).',
       GetMonthlyTaxChecklistSchema,
       async (args) => this.fiscalTools.getMonthlyTaxChecklist(actor, args),
     );
@@ -101,10 +103,17 @@ export class McpServerFactory {
       async (args) => this.financeTools.getBudgetAudit(actor, args),
     );
 
+    server.tool(
+      'tique_list_transactions',
+      'Lista transacciones del dueño del token con filtros de período (YYYY-MM), búsqueda en la nota y tipo, incluyendo moneda de la cuenta y su conversión a PEN cuando hay tasa.',
+      ListTransactionsSchema,
+      async (args) => this.financeTools.listTransactions(actor, args),
+    );
+
     if (toolset === 'stdio') {
       server.tool(
         'tique_create_transaction',
-        'Registra un nuevo movimiento financiero categorizado con trazabilidad y flags de deducción 3 UIT.',
+        'Registra un nuevo movimiento financiero categorizado con trazabilidad y flags de deducción 3 UIT. Un INCOME sobre una cuenta USD guarda el tipo de cambio comprador de SUNAT de su fecha de pago.',
         CreateTransactionSchema,
         async (args) => this.financeTools.createTransaction(actor, args),
       );

@@ -20,6 +20,7 @@ import { CurrentUser } from '../../../auth/current-user.decorator';
 import { CreateTransactionDto } from '../dtos/create-transaction.dto';
 import { UpdateTransactionDto } from '../dtos/update-transaction.dto';
 import { TransactionRepositoryPort } from '../../application/ports/transaction.repository.port';
+import { ResolveTransactionExchangeRateUseCase } from '../../application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 @ApiTags('Transactions')
 @ApiBearerAuth()
@@ -28,6 +29,7 @@ import { TransactionRepositoryPort } from '../../application/ports/transaction.r
 export class TransactionsController {
   constructor(
     private readonly transactionRepository: TransactionRepositoryPort,
+    private readonly resolveExchangeRate: ResolveTransactionExchangeRateUseCase,
   ) {}
 
   @Post()
@@ -42,6 +44,17 @@ export class TransactionsController {
     @CurrentUser() user: { userId: string },
     @Body() dto: CreateTransactionDto,
   ) {
+    // S3: the rate to store is decided for every create. A USD income gets
+    // SUNAT's official buy rate of its date; anything else keeps exactly the
+    // rate the caller sent, which is today's behavior.
+    const exchangeRate = await this.resolveExchangeRate.execute({
+      userId: user.userId,
+      accountId: dto.accountId,
+      type: dto.type,
+      exchangeRate: dto.exchangeRate,
+      date: dto.date,
+    });
+
     // userId always comes from the JWT; any userId in the body is ignored.
     const transaction = await this.transactionRepository.create({
       userId: user.userId,
@@ -50,7 +63,7 @@ export class TransactionsController {
       categoryId: dto.categoryId,
       amount: dto.amount,
       destinationAmount: dto.destinationAmount,
-      exchangeRate: dto.exchangeRate,
+      exchangeRate,
       type: dto.type,
       date: dto.date,
       note: dto.note,

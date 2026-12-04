@@ -1,12 +1,18 @@
 import { Role, User } from '@prisma/client';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import type { McpActor } from '../mcp-actor';
 import { FinanceTools } from './finance.tools';
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
+import { AccountCurrencyPort } from '../../transactions/application/ports/account-currency.port';
+import type { SunatDailyRateProviderPort } from '../../exchange-rates/application/ports/sunat-buy-rate.port';
+import { GetSunatBuyRateUseCase } from '../../exchange-rates/application/use-cases/get-sunat-buy-rate.use-case';
+import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 describe('FinanceTools', () => {
   let tools: FinanceTools;
   let prisma: PrismaService;
+  let resolveExchangeRate: { execute: ReturnType<typeof vi.fn> };
 
   const mockAdmin: User = {
     id: 'admin-123',
@@ -47,7 +53,15 @@ describe('FinanceTools', () => {
       $transaction: vi.fn(async (cb: any) => cb(prisma)),
     } as unknown as PrismaService;
 
-    tools = new FinanceTools(prisma);
+    // Default: the tool stores no rate, exactly as before S3.
+    resolveExchangeRate = {
+      execute: vi.fn(async () => null),
+    };
+
+    tools = new FinanceTools(
+      prisma,
+      resolveExchangeRate as unknown as ResolveTransactionExchangeRateUseCase,
+    );
   });
 
   it('calcula patrimonio neto y liquidez operativa multimoneda', async () => {
@@ -396,6 +410,157 @@ describe('FinanceTools', () => {
     expect(parsed.transactions[3].amountPEN).toBeNull();
   });
 
+  it('PRESERVE: an INCOME on a VES account keeps its caller rate and asks no SUNAT lookup', async () => {
+    (prisma.account.findUnique as any).mockResolvedValue({
+      id: 'acc-1',
+      userId: 'admin-123',
+      currency: 'VES',
+      balance: 1000,
+    });
+    (prisma.transaction.create as any).mockResolvedValue({ id: 'tx-ves' });
+    (prisma.account.update as any).mockResolvedValue({
+      id: 'acc-1',
+      balance: 1800,
+    });
+
+    await tools.createTransaction(mockAdmin, {
+      account_id: 'acc-1',
+      amount: 800,
+      currency: 'VES',
+      type: 'INCOME',
+      description: 'Envio en bolivares',
+    });
+
+    // The tool never supplied a rate today, and still does not consult SUNAT.
+    expect(resolveExchangeRate.execute).toHaveBeenCalledTimes(1);
+    expect(resolveExchangeRate.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ accountCurrency: 'VES', type: 'INCOME' }),
+    );
+    expect(
+      (prisma.transaction.create as any).mock.calls[0][0].data.exchangeRate,
+    ).toBeNull();
+  });
+
+  it('S3: an INCOME on a USD account stores the SUNAT compra of its date', async () => {
+    (prisma.account.findUnique as any).mockResolvedValue({
+      id: 'acc-usd',
+      userId: 'admin-123',
+      currency: 'USD',
+      balance: 1000,
+    });
+    resolveExchangeRate.execute.mockResolvedValue(3.398);
+    (prisma.transaction.create as any).mockImplementation(async ({ data }) => ({
+      id: 'tx-usd-1',
+      ...data,
+    }));
+    (prisma.account.update as any).mockResolvedValue({
+      id: 'acc-usd',
+      balance: 1600,
+    });
+
+    const res = await tools.createTransaction(mockAdmin, {
+      account_id: 'acc-usd',
+      amount: 600,
+      currency: 'USD',
+      type: 'INCOME',
+      description: 'Datincorp RHE 16-nov',
+      transaction_date: '2026-11-16T12:00:00.000Z',
+    });
+
+    // The account currency already in hand is passed down: no second account read.
+    expect(resolveExchangeRate.execute).toHaveBeenCalledWith({
+      userId: 'admin-123',
+      accountId: 'acc-usd',
+      type: 'INCOME',
+      exchangeRate: null,
+      date: new Date('2026-11-16T12:00:00.000Z'),
+      accountCurrency: 'USD',
+    });
+
+    const parsed = JSON.parse(res.content[0].text);
+    expect(parsed.transaction.exchangeRate).toBe(3.398);
+    expect(parsed.account_new_balance).toBe(1600);
+  });
+
+  it('S3: a USD income is still created when SUNAT could not answer', async () => {
+    (prisma.account.findUnique as any).mockResolvedValue({
+      id: 'acc-usd',
+      userId: 'admin-123',
+      currency: 'USD',
+      balance: 1000,
+    });
+    resolveExchangeRate.execute.mockResolvedValue(null);
+    (prisma.transaction.create as any).mockImplementation(async ({ data }) => ({
+      id: 'tx-usd-2',
+      ...data,
+    }));
+    (prisma.account.update as any).mockResolvedValue({
+      id: 'acc-usd',
+      balance: 1600,
+    });
+
+    const res = await tools.createTransaction(mockAdmin, {
+      account_id: 'acc-usd',
+      amount: 600,
+      currency: 'USD',
+      type: 'INCOME',
+      description: 'Datincorp RHE 16-nov',
+      transaction_date: '2026-11-16T12:00:00.000Z',
+    });
+
+    expect(JSON.parse(res.content[0].text).transaction.exchangeRate).toBeNull();
+    expect(prisma.transaction.create).toHaveBeenCalledTimes(1);
+    expect(prisma.account.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('S3: the stored rate makes tique_list_transactions report amountPEN', async () => {
+    resolveExchangeRate.execute.mockResolvedValue(3.398);
+    (prisma.account.findUnique as any).mockResolvedValue({
+      id: 'acc-usd',
+      userId: 'admin-123',
+      currency: 'USD',
+      balance: 1000,
+    });
+    (prisma.transaction.create as any).mockImplementation(async ({ data }) => ({
+      id: 'tx-usd-3',
+      ...data,
+    }));
+    (prisma.account.update as any).mockResolvedValue({
+      id: 'acc-usd',
+      balance: 1600,
+    });
+
+    await tools.createTransaction(mockAdmin, {
+      account_id: 'acc-usd',
+      amount: 600,
+      currency: 'USD',
+      type: 'INCOME',
+      description: 'Datincorp RHE 16-nov',
+      transaction_date: '2026-11-16T12:00:00.000Z',
+    });
+
+    const created = (prisma.transaction.create as any).mock.calls[0][0].data;
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      {
+        ...created,
+        date: new Date('2026-11-16T12:00:00.000Z'),
+        note: 'Datincorp RHE 16-nov',
+        taxCategory: 'FOURTH_CATEGORY_INCOME',
+        taxDocumentType: 'RXH',
+        taxDocumentNumber: null,
+        accountId: 'acc-usd',
+        account: { currency: 'USD' },
+        category: null,
+      },
+    ]);
+
+    const res = await tools.listTransactions(mockAdmin, { period: '2026-11' });
+    const row = JSON.parse(res.content[0].text).transactions[0];
+
+    expect(row.exchangeRate).toBe(3.398);
+    expect(row.amountPEN).toBe(2038.8);
+  });
+
   it('registra abono a deuda con consistencia transaccional', async () => {
     (prisma.account.findUnique as any).mockResolvedValue({
       id: 'acc-source',
@@ -438,5 +603,94 @@ describe('FinanceTools', () => {
     expect(parsed.amount_paid).toBe(300);
     expect(parsed.remaining_debt).toBe(500); // 1000 - (200 + 300)
     expect(parsed.source_account_balance).toBe(4700);
+  });
+});
+
+/**
+ * The stdio path through the real chain: FinanceTools -> the use case -> the
+ * SUNAT buy-rate use case -> a fake SUNAT port. Only the network boundary is
+ * faked, so the wiring that decides the stored rate is the production one.
+ */
+describe('FinanceTools tique_create_transaction over the real rate chain (S3)', () => {
+  let prisma: PrismaService;
+  let fetchBuyRateForDay: ReturnType<typeof vi.fn>;
+  let tools: FinanceTools;
+
+  const admin: McpActor = { id: 'admin-123' };
+
+  const usdAccount = {
+    id: 'acc-usd',
+    userId: 'admin-123',
+    currency: 'USD',
+    balance: 1000,
+  };
+
+  const income = (description: string) => ({
+    account_id: 'acc-usd',
+    amount: 600,
+    currency: 'USD' as const,
+    type: 'INCOME' as const,
+    description,
+    transaction_date: '2026-11-16T12:00:00.000Z',
+  });
+
+  beforeEach(() => {
+    prisma = {
+      account: {
+        findUnique: vi.fn().mockResolvedValue(usdAccount),
+        update: vi.fn().mockResolvedValue({ id: 'acc-usd', balance: 1600 }),
+      },
+      transaction: {
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: 'tx-usd-chain',
+          ...data,
+        })),
+      },
+      category: { findFirst: vi.fn() },
+      $transaction: vi.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
+    } as unknown as PrismaService;
+
+    // The only fake in the chain: SUNAT answers 3.398 for the RHE date.
+    fetchBuyRateForDay = vi.fn(async (dayKey: string) =>
+      dayKey === '2026-11-16' ? { rate: 3.398, publishedOn: dayKey } : null,
+    );
+
+    const sunatBuyRate = new GetSunatBuyRateUseCase({
+      fetchBuyRateForDay,
+    } as unknown as SunatDailyRateProviderPort);
+    const resolveExchangeRate = new ResolveTransactionExchangeRateUseCase(
+      sunatBuyRate,
+      {
+        findCurrency: vi.fn().mockResolvedValue('USD'),
+      } satisfies AccountCurrencyPort,
+    );
+
+    tools = new FinanceTools(prisma, resolveExchangeRate);
+  });
+
+  it('stores the compra of the payment date on the created row', async () => {
+    const res = await tools.createTransaction(admin, income('RHE 16-nov'));
+    const parsed = JSON.parse(res.content[0].text);
+
+    expect(parsed.transaction.exchangeRate).toBe(3.398);
+    expect(fetchBuyRateForDay).toHaveBeenCalledTimes(1);
+    expect(fetchBuyRateForDay).toHaveBeenCalledWith('2026-11-16');
+  });
+
+  it('answers SUNAT once for two incomes of the same date', async () => {
+    await tools.createTransaction(admin, income('RHE 16-nov'));
+    await tools.createTransaction(admin, income('RHE 16-nov (2)'));
+
+    expect(fetchBuyRateForDay).toHaveBeenCalledTimes(1);
+  });
+
+  it('still creates the transaction when SUNAT is unreachable', async () => {
+    fetchBuyRateForDay.mockRejectedValueOnce(new Error('SUNAT is down'));
+
+    const res = await tools.createTransaction(admin, income('RHE 16-nov'));
+
+    expect(JSON.parse(res.content[0].text).transaction.exchangeRate).toBeNull();
+    expect(prisma.transaction.create).toHaveBeenCalledTimes(1);
+    expect(prisma.account.update).toHaveBeenCalledTimes(1);
   });
 });

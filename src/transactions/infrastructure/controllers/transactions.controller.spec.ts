@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { Transaction } from '../../domain/transaction.entity';
 import { TransactionsController } from './transactions.controller';
 import type { TransactionRepositoryPort } from '../../application/ports/transaction.repository.port';
+import { ResolveTransactionExchangeRateUseCase } from '../../application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 const transaction = new Transaction({
   id: 'tx-1',
@@ -50,6 +51,7 @@ const createDto = {
 describe('TransactionsController', () => {
   let controller: TransactionsController;
   let repository: TransactionRepositoryPort;
+  let resolveExchangeRate: { execute: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     repository = {
@@ -60,7 +62,18 @@ describe('TransactionsController', () => {
       delete: vi.fn().mockResolvedValue(undefined),
     };
 
-    controller = new TransactionsController(repository);
+    // Today's behavior by default: store exactly what the caller sent.
+    resolveExchangeRate = {
+      execute: vi.fn(
+        async (input: { exchangeRate?: number | null }) =>
+          input.exchangeRate ?? null,
+      ),
+    };
+
+    controller = new TransactionsController(
+      repository,
+      resolveExchangeRate as unknown as ResolveTransactionExchangeRateUseCase,
+    );
   });
 
   describe('S1 — JWT guard is applied at class level', () => {
@@ -164,6 +177,60 @@ describe('TransactionsController', () => {
           },
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('S3 — a USD income gets SUNAT buy rate at ingest', () => {
+    const incomeDto = {
+      ...createDto,
+      type: 'INCOME' as const,
+      date: new Date('2026-11-16T12:00:00.000Z'),
+    };
+
+    it('asks the use case with the token user, the account, the type and the date', async () => {
+      await controller.create({ userId: 'token-user' }, incomeDto);
+
+      expect(resolveExchangeRate.execute).toHaveBeenCalledWith({
+        userId: 'token-user',
+        accountId: 'acc-1',
+        type: 'INCOME',
+        exchangeRate: undefined,
+        date: incomeDto.date,
+      });
+    });
+
+    it('stores the resolved rate on the created transaction', async () => {
+      resolveExchangeRate.execute.mockResolvedValue(3.398);
+
+      await controller.create({ userId: 'token-user' }, incomeDto);
+
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ exchangeRate: 3.398 }),
+      );
+    });
+
+    it('still creates the transaction with no rate when SUNAT could not answer', async () => {
+      resolveExchangeRate.execute.mockResolvedValue(null);
+
+      await controller.create({ userId: 'token-user' }, incomeDto);
+
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ exchangeRate: null }),
+      );
+    });
+
+    it('PRESERVE: an EXPENSE and a rate-less VES income create exactly as before', async () => {
+      await controller.create({ userId: 'token-user' }, createDto);
+      await controller.create(
+        { userId: 'token-user' },
+        { ...createDto, type: 'INCOME' as const, exchangeRate: 791.66 },
+      );
+
+      const [first, second] = (
+        repository.create as ReturnType<typeof vi.fn>
+      ).mock.calls.map(([data]) => data);
+      expect(first.exchangeRate).toBeNull();
+      expect(second.exchangeRate).toBe(791.66);
     });
   });
 

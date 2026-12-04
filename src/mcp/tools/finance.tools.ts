@@ -8,6 +8,7 @@ import {
   penOrRawAmount,
   toPenAmount,
 } from '../../common/domain/pen-conversion';
+import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 /** S2: the row cap of `tique_list_transactions` matches its schema. */
 const LIST_TRANSACTIONS_DEFAULT_LIMIT = 50;
@@ -15,7 +16,10 @@ const LIST_TRANSACTIONS_MAX_LIMIT = 200;
 
 @Injectable()
 export class FinanceTools {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly resolveExchangeRate: ResolveTransactionExchangeRateUseCase,
+  ) {}
 
   async getNetWorthAndLiquidity(
     adminUser: McpActor,
@@ -404,6 +408,18 @@ export class FinanceTools {
 
     const delta = args.type === 'INCOME' ? args.amount : -args.amount;
 
+    // S3: the same rule the REST path applies, on the account currency the tool
+    // just loaded. A USD INCOME stores SUNAT's buy rate for its date; every
+    // other movement keeps today's behavior (no rate, exactly as before).
+    const exchangeRate = await this.resolveExchangeRate.execute({
+      userId: adminUser.id,
+      accountId: args.account_id,
+      type: args.type,
+      exchangeRate: null,
+      date: txDate,
+      accountCurrency: account.currency,
+    });
+
     const result = await this.prisma.$transaction(async (tx) => {
       const newTx = await tx.transaction.create({
         data: {
@@ -411,6 +427,7 @@ export class FinanceTools {
           accountId: args.account_id,
           categoryId: categoryId || null,
           amount: args.amount,
+          exchangeRate,
           type: args.type,
           note: args.description,
           date: txDate,

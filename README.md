@@ -39,7 +39,7 @@ The Guilliman backend ships a native MCP server that exposes the Tique financial
 4. `tique_get_net_worth_and_liquidity`: Multi-currency consolidation (USD, PEN, VES) of assets, liabilities, and cards.
 5. `tique_get_budget_audit`: 50/30/20 budget audit and detection of small recurring expenses.
 6. `tique_list_transactions`: Transaction rows for the token owner with optional `period` (YYYY-MM), case-insensitive `search_text` on the note, `type` filter, and `limit` (default 50, max 200). Each row carries the account `currency` and `amountPEN` (the L3f conversion: PEN as-is, USD × stored rate, null otherwise).
-7. `tique_create_transaction` (stdio only): Transaction entry with 3 UIT fiscal traceability.
+7. `tique_create_transaction` (stdio only): Transaction entry with 3 UIT fiscal traceability. An `INCOME` on a USD account stores SUNAT's official buy (compra) rate of its date in `exchangeRate`, so `tique_list_transactions` reports its `amountPEN`.
 8. `tique_record_debt_payment` (stdio only): Payment against loans or cards with transactional consistency.
 
 Remote access is **read-only**: the two write tools never appear in `tools/list` over HTTP, and calling them through that route changes nothing.
@@ -202,7 +202,7 @@ src/
 ├── subscriptions/      # Subscriptions and recurring payments
 ├── transactions/       # Transaction entry and SUNAT metadata
 ├── transaction-templates/ # Expense/income/transfer templates for fast entry
-├── exchange-rates/     # Official SUNAT (USD→PEN) and BCV (USD→VES) rates
+├── exchange-rates/     # Official SUNAT (USD→PEN, buy rate by day) and BCV (USD→VES) rates
 ├── tax/                # SUNAT tax engine (4th/5th category, UIT 2026, 3 UIT)
 ├── mcp/                # MCP server: Streamable HTTP (read-only, MCP tokens) + stdio
 ├── leon/               # Isolated Leon bounded context (auth, admin, rosters, catalog)
@@ -240,6 +240,20 @@ Public endpoint for uptime monitors (Uptime Kuma on the monitoring VPS). It runs
 | Fails or times out | `503`  | `{"status":"error","checks":{"database":"down"}}` |
 
 The response carries `Cache-Control: no-store` and never includes error details. Redis is not checked because the API does not use it.
+
+### USD Income FX Metadata (`POST /api/v1/transactions`)
+
+An `INCOME` created on an account whose currency is USD is stored with SUNAT's official **buy** (`compra`) rate of the transaction date, in PEN per USD, in `Transaction.exchangeRate` (`amountPEN` is derived from it at read time, never stored). This is the rate SUNAT uses for income in foreign currency, so the tax math and `tique_list_transactions` see the real PEN value instead of the raw dollar amount.
+
+| Case | Result |
+| --- | --- |
+| `INCOME` on a USD account, no `exchangeRate` sent | SUNAT compra of the transaction date is stored |
+| `INCOME` on a USD account, `exchangeRate` sent | The sent value wins: a manual override is never overwritten |
+| Day SUNAT did not publish (weekend, holiday) | The previous published close, walking back at most 7 days |
+| `INCOME` on a VES or PEN account, or an `EXPENSE`/`TRANSFER` | Exactly as before: only the value the caller sent |
+| SUNAT unreachable | The transaction is still created with no rate and a warning is logged; nothing is retried or backfilled, so set the rate on that row by hand |
+
+Both ingest paths share the rule: REST `POST /transactions` (which is what Tique calls, so the frontend needs no change) and the stdio `tique_create_transaction`. The rate lives in memory only as a per-day cache; there is no rate-history table and no schema change. Updating a transaction never re-fetches the rate — change `exchangeRate` explicitly if the date or amount changes.
 
 ### Transaction Templates (`/api/v1/transaction-templates`)
 

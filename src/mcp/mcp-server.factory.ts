@@ -113,7 +113,7 @@ export class McpServerFactory {
     if (toolset === 'stdio') {
       server.tool(
         'tique_create_transaction',
-        'Registra un nuevo movimiento financiero categorizado con trazabilidad y flags de deducción 3 UIT.',
+        'Registra un nuevo movimiento financiero categorizado con trazabilidad y flags de deducción 3 UIT. Un INCOME sobre una cuenta USD guarda el tipo de cambio comprador de SUNAT de su fecha de pago.',
         CreateTransactionSchema,
         async (args) => this.financeTools.createTransaction(actor, args),
       );

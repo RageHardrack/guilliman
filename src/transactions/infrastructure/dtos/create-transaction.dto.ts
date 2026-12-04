@@ -43,7 +43,8 @@ export class CreateTransactionDto {
 
   @ApiPropertyOptional({
     example: 3.75,
-    description: 'Tipo de cambio aplicado en la transferencia',
+    description:
+      'Tipo de cambio en PEN por USD. En un INCOME de una cuenta USD, si se omite Guilliman guarda el tipo de cambio comprador de SUNAT de la fecha; un valor enviado por el cliente siempre manda (override manual).',
   })
   exchangeRate?: number;
 

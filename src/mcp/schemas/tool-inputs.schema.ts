@@ -114,6 +114,42 @@ export const GetCashFlowSchema = {
     ),
 };
 
+/**
+ * S7: same optional `YYYY-MM` window rule as S5; the history defaults to the
+ * last 6 months ending with the current one.
+ */
+export const GetNetWorthHistorySchema = {
+  from_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      "Primer mes de la ventana en formato YYYY-MM (opcional, por defecto 5 meses antes de 'to_month')",
+    ),
+  to_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      'Último mes de la ventana en formato YYYY-MM (opcional, por defecto el mes actual)',
+    ),
+};
+
+/** S8: the fiscal year whose filing calendar is requested. */
+export const GetTaxCalendarSchema = {
+  fiscal_year: z
+    .number()
+    .int()
+    .default(2026)
+    .describe('Año fiscal del calendario de vencimientos (ej. 2026)'),
+};
+
 export const CreateTransactionSchema = {
   account_id: z
     .string()

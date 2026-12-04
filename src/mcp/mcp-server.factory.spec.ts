@@ -45,6 +45,9 @@ describe('McpServerFactory', () => {
       simulateTaxScenario: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"taxableIncomeDifference":1000}' }],
       }),
+      getTaxCalendar: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"rucLastDigit":3}' }],
+      }),
     } as unknown as FiscalTools;
 
     financeTools = {
@@ -62,6 +65,9 @@ describe('McpServerFactory', () => {
       }),
       getRecurringPayments: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"count":0}' }],
+      }),
+      getNetWorthHistory: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"months":[]}' }],
       }),
       createTransaction: vi.fn(),
       recordDebtPayment: vi.fn(),
@@ -83,24 +89,24 @@ describe('McpServerFactory', () => {
     return client;
   }
 
-  it('registra exactamente las 8 herramientas de lectura', async () => {
+  it('registra exactamente las 10 herramientas de lectura', async () => {
     const client = await connect('read-only');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_READ_ONLY_TOOL_NAMES].sort(),
     );
-    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(8);
+    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(10);
   });
 
-  it('registra las 10 herramientas para stdio', async () => {
+  it('registra las 12 herramientas para stdio', async () => {
     const client = await connect('stdio');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(10);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(12);
   });
 
   it('expone las dos herramientas Phase D sobre el protocolo real (S5, S6)', async () => {
@@ -135,6 +141,33 @@ describe('McpServerFactory', () => {
     });
     expect(bare.isError).not.toBe(true);
     expect(financeTools.getRecurringPayments).toHaveBeenCalledTimes(2);
+  });
+
+  it('expone las dos herramientas Phase D de lectura sobre el protocolo real (S7, S8)', async () => {
+    const client = await connect('read-only');
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toContain('tique_get_net_worth_history');
+    expect(names).toContain('tique_get_tax_calendar');
+
+    const history = await client.callTool({
+      name: 'tique_get_net_worth_history',
+      arguments: { from_month: '2026-06', to_month: '2026-11' },
+    });
+    expect(history.isError).not.toBe(true);
+    expect(financeTools.getNetWorthHistory).toHaveBeenCalledWith(OWNER, {
+      from_month: '2026-06',
+      to_month: '2026-11',
+    });
+
+    const calendar = await client.callTool({
+      name: 'tique_get_tax_calendar',
+      arguments: { fiscal_year: 2026 },
+    });
+    expect(calendar.isError).not.toBe(true);
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2026,
+    });
   });
 
   it('rechaza un mes fuera de rango antes de llegar a la herramienta (S5)', async () => {

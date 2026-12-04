@@ -38,6 +38,12 @@ describe('FiscalTools', () => {
         fiscalYear: 2026,
         delta: { taxableIncomeDifference: 8000 },
       }),
+      getTaxCalendar: vi.fn().mockResolvedValue({
+        fiscalYear: 2026,
+        rucLastDigit: 3,
+        remainingTaxCredit: 2144.66,
+        months: [],
+      }),
     } as unknown as TaxService;
 
     tools = new FiscalTools(taxService);
@@ -63,6 +69,16 @@ describe('FiscalTools', () => {
       'admin-123',
       '2026-09',
     );
+  });
+
+  it('ejecuta getTaxCalendar para el año fiscal indicado (S8)', async () => {
+    const res = await tools.getTaxCalendar(mockAdmin, { fiscal_year: 2026 });
+
+    expect(res.content[0].type).toBe('text');
+    const parsed = JSON.parse(res.content[0].text);
+    expect(parsed.rucLastDigit).toBe(3);
+    expect(parsed.remainingTaxCredit).toBe(2144.66);
+    expect(taxService.getTaxCalendar).toHaveBeenCalledWith('admin-123', 2026);
   });
 
   it('ejecuta simulateTaxScenario con parámetros adicionales', async () => {

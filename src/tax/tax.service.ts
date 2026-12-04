@@ -9,9 +9,15 @@ import { penOrRawAmount } from '../common/domain/pen-conversion';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { UpdateTaxProfileDto } from './infrastructure/dtos/update-tax-profile.dto';
 import {
-  SUNAT_DUE_DATES_2026_DIGIT_3,
+  sunatDueDate,
+  sunatDueDateSource,
+  SunatDueDateSource,
+} from './domain/sunat-due-dates';
+import {
+  FOURTH_CATEGORY_ADVANCE_RATE,
   UIT_2026,
 } from './domain/tax-rules.constant';
+import { localMonthRange } from '../common/domain/month-window';
 import {
   TaxDeductibleItem,
   TaxProjectionResult,
@@ -20,6 +26,14 @@ import {
 // Parámetros históricos de UIT por año fiscal en Perú
 /** A monthly tax period: four-digit year and a month from 01 to 12. */
 const MONTHLY_PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** S8: a fiscal year has the twelve months the calendar reports. */
+const MONTHS_IN_FISCAL_YEAR = 12;
+
+/** Money rounding shared by the checklist and the calendar (S4, S8). */
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export const UIT_ANNUAL_VALUES: Record<number, number> = {
   2024: 5150,
@@ -55,6 +69,50 @@ export interface MonthlyTaxChecklistResult {
     completed: boolean;
     description: string;
   }>;
+}
+
+/**
+ * S8: one month of `tique_get_tax_calendar`. Every money field is PEN and
+ * derived with the checklist's own formulas, so a month of the calendar equals
+ * `getMonthlyTaxChecklist` for that period.
+ */
+export interface TaxCalendarMonth {
+  /** The `YYYY-MM` period being declared. */
+  period: string;
+  /** SUNAT due date, `YYYY-MM-DD`. */
+  dueDate: string;
+  /** Whether the date is the digit's published date or the day-20 default. */
+  dueDateSource: SunatDueDateSource;
+  /** Whether the due date is already behind the current day. */
+  dueDatePassed: boolean;
+  /** `DECLARED` when the month's RHE is recorded, else `PENDING`. */
+  status: 'DECLARED' | 'PENDING';
+  /** Why the month is `DECLARED`; `null` while nothing was recorded. */
+  statusBasis: 'RHE_RECORDED' | null;
+  rheRecorded: boolean;
+  /** PEN-converted 4th-category income of the month (L3f). */
+  fourthCategoryIncome: number;
+  /** 8% of the month's 4th-category income (S4). */
+  advanceTax: number;
+  /** Credit already consumed by the advance of the previous months. */
+  compensatedCredit: number;
+  /** Advance the credit could not cover, in cash. */
+  cashPaymentDue: number;
+  /** Credit left after this month's advance. */
+  remainingTaxCredit: number;
+}
+
+/** S8: the fiscal year as the user's RUC digit sees it. */
+export interface TaxCalendarResult {
+  fiscalYear: number;
+  /** Derived from `User.taxRuc`; null when the user has no usable RUC. */
+  rucLastDigit: number | null;
+  /** Whether the year's due dates come from a published table or the default. */
+  dueDateSource: SunatDueDateSource;
+  initialTaxCredit: number;
+  /** Credit left after the latest month of the year. */
+  remainingTaxCredit: number;
+  months: TaxCalendarMonth[];
 }
 
 export interface FiscalSummaryResult {
@@ -395,8 +453,8 @@ export class TaxService {
     const fiscalYear = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10);
 
-    const startOfMonth = new Date(fiscalYear, month - 1, 1);
-    const endOfMonth = new Date(fiscalYear, month, 0, 23, 59, 59);
+    const { start: startOfMonth, endInclusive: endOfMonth } =
+      localMonthRange(period);
 
     // S4: the RUC digit is the user's own, derived from User.taxRuc. Without
     // a usable RUC there is no due-date match and the day-20 fallback applies.
@@ -436,7 +494,8 @@ export class TaxService {
 
     // Calculate monthly advance payment (8% of the PEN-converted income)
     const calculatedMonthlyAdvanceTax =
-      Math.round(totalMonthly4thIncome * 0.08 * 100) / 100;
+      Math.round(totalMonthly4thIncome * FOURTH_CATEGORY_ADVANCE_RATE * 100) /
+      100;
 
     // Calculate compensated prepayments in previous months of the same year
     const startOfYear = new Date(fiscalYear, 0, 1);
@@ -457,7 +516,8 @@ export class TaxService {
         (sum, tx) => sum + penOrRawAmount(tx),
         0,
       );
-      prepaymentsCompensatedYtd = Math.round(prior4thTotal * 0.08 * 100) / 100;
+      prepaymentsCompensatedYtd =
+        Math.round(prior4thTotal * FOURTH_CATEGORY_ADVANCE_RATE * 100) / 100;
     }
 
     const initialTaxCreditAvailable = await this.getInitialTaxCredit(
@@ -484,9 +544,9 @@ export class TaxService {
           ) / 100
         : 0;
 
-    const filingDueDate =
-      (rucLastDigit === 3 && SUNAT_DUE_DATES_2026_DIGIT_3[period]) ||
-      `${fiscalYear}-${monthStr}-20`;
+    // S8: the due date comes from the digit-keyed table (or the generic
+    // day-20 fallback), the same rule `tique_get_tax_calendar` reports.
+    const filingDueDate = sunatDueDate(rucLastDigit, fiscalYear, period).dueDate;
 
     const checklistTasks = [
       {
@@ -524,6 +584,122 @@ export class TaxService {
       remainingTaxCredit,
       cashPaymentDue,
       checklistTasks,
+    };
+  }
+
+  /**
+   * S8: the year's filing calendar. The due-date table is the user's RUC digit
+   * (digit-generic, S8), the money is the checklist's own math (8% of the
+   * PEN-converted 4th-category income, credit from `initial_tax_credits`), and
+   * a month counts as `DECLARED` only on recorded evidence: Tique stores no
+   * SUNAT declaration, so the RHE of the month (S4's note-based rule) is what
+   * it can prove. `dueDatePassed` lets the caller flag lateness without the
+   * tool guessing whether a filing happened outside Tique.
+   *
+   * The whole year costs one transaction read plus the credit row.
+   */
+  async getTaxCalendar(
+    userId: string,
+    fiscalYear: number,
+  ): Promise<TaxCalendarResult> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { taxRuc: true },
+    });
+    const rucLastDigit = lastRucDigit(user?.taxRuc);
+
+    const periods = Array.from(
+      { length: MONTHS_IN_FISCAL_YEAR },
+      (_unused, index) =>
+        `${fiscalYear}-${String(index + 1).padStart(2, '0')}`,
+    );
+    const yearStart = localMonthRange(periods[0]).start;
+    const yearEnd = localMonthRange(periods[periods.length - 1]).endInclusive;
+
+    // One read for the whole year: the month buckets below reuse it.
+    const rows = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'INCOME',
+        taxCategory: 'FOURTH_CATEGORY_INCOME',
+        date: { gte: yearStart, lte: yearEnd },
+      },
+      select: {
+        amount: true,
+        exchangeRate: true,
+        date: true,
+        note: true,
+        account: { select: { currency: true } },
+      },
+    });
+
+    const initialTaxCredit = await this.getInitialTaxCredit(
+      userId,
+      fiscalYear,
+    );
+    const today = new Date().toISOString().slice(0, 10);
+
+    // Gross accumulated before the month being built: the checklist's
+    // `prepaymentsCompensatedYtd` reads exactly this.
+    let priorGross = 0;
+
+    const months: TaxCalendarMonth[] = periods.map((period) => {
+      const { start, endInclusive } = localMonthRange(period);
+      const monthRows = rows.filter(
+        (row) => row.date >= start && row.date <= endInclusive,
+      );
+      const gross = monthRows.reduce(
+        (sum, row) => sum + penOrRawAmount(row),
+        0,
+      );
+      const rheRecorded = monthRows.some((row) =>
+        (row.note || '').toLowerCase().includes('datincorp'),
+      );
+
+      const { dueDate, source } = sunatDueDate(
+        rucLastDigit,
+        fiscalYear,
+        period,
+      );
+      const compensatedCredit = round2(
+        priorGross * FOURTH_CATEGORY_ADVANCE_RATE,
+      );
+      const advanceTax = round2(gross * FOURTH_CATEGORY_ADVANCE_RATE);
+      const remainingTaxCredit = Math.max(
+        0,
+        round2(initialTaxCredit - compensatedCredit - advanceTax),
+      );
+      const creditBeforeThisMonth = initialTaxCredit - compensatedCredit;
+      const cashPaymentDue =
+        advanceTax > creditBeforeThisMonth
+          ? round2(advanceTax - creditBeforeThisMonth)
+          : 0;
+
+      priorGross += gross;
+
+      return {
+        period,
+        dueDate,
+        dueDateSource: source,
+        dueDatePassed: dueDate < today,
+        status: rheRecorded ? 'DECLARED' : 'PENDING',
+        statusBasis: rheRecorded ? 'RHE_RECORDED' : null,
+        rheRecorded,
+        fourthCategoryIncome: round2(gross),
+        advanceTax,
+        compensatedCredit,
+        cashPaymentDue,
+        remainingTaxCredit,
+      };
+    });
+
+    return {
+      fiscalYear,
+      rucLastDigit,
+      dueDateSource: sunatDueDateSource(rucLastDigit, fiscalYear),
+      initialTaxCredit,
+      remainingTaxCredit: months[months.length - 1].remainingTaxCredit,
+      months,
     };
   }
 

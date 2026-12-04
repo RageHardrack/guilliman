@@ -39,6 +39,27 @@ export class FiscalTools {
     };
   }
 
+  /**
+   * S8: the fiscal year as the user's RUC digit sees it: the digit-keyed SUNAT
+   * due-date table, each month's 4th-category income, 8% advance, remaining
+   * credit and filing status, all derived by the tax service.
+   */
+  async getTaxCalendar(adminUser: McpActor, args: { fiscal_year: number }) {
+    const calendar = await this.taxService.getTaxCalendar(
+      adminUser.id,
+      args.fiscal_year,
+    );
+
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(calendar, null, 2),
+        },
+      ],
+    };
+  }
+
   async simulateTaxScenario(
     adminUser: McpActor,
     args: {

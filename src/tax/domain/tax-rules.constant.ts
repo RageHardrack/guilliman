@@ -5,22 +5,8 @@ export const MAX_DEDUCTION_3_UIT = 3 * UIT_2026;
 export const FOURTH_CATEGORY_ADVANCE_RATE = 0.08;
 
 /**
- * Indicative SUNAT monthly filing schedule for RUC ending in digit 3 (Fiscal Year 2026).
- * S4: the acting user's digit comes from `User.taxRuc`; this table is applied
- * only when that digit is 3. A digit-generic calendar is `tique_get_tax_calendar`
- * (D4, release 2).
+ * S4/S8: the SUNAT monthly filing schedule is keyed by the last digit of the
+ * user's RUC and lives in `sunat-due-dates.ts`, where `tique_get_tax_calendar`
+ * reads it for any digit. The digit itself is a per-user fact (`User.taxRuc`),
+ * never a global assumption.
  */
-export const SUNAT_DUE_DATES_2026_DIGIT_3: Record<string, string> = {
-  '2026-01': '2026-02-18',
-  '2026-02': '2026-03-18',
-  '2026-03': '2026-04-20',
-  '2026-04': '2026-05-19',
-  '2026-05': '2026-06-18',
-  '2026-06': '2026-07-20',
-  '2026-07': '2026-08-19',
-  '2026-08': '2026-09-18',
-  '2026-09': '2026-10-20',
-  '2026-10': '2026-11-19',
-  '2026-11': '2026-12-18',
-  '2026-12': '2027-01-20',
-};

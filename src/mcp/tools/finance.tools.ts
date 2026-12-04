@@ -16,6 +16,7 @@ import {
   recurrenceLabel,
   sumMonthlyCosts,
 } from '../../common/domain/recurring';
+import { deriveMonthEndNetWorth } from '../../common/domain/account-balance-history';
 import {
   monthKeyOf,
   resolveMonthWindow,
@@ -587,6 +588,91 @@ export class FinanceTools {
               count: subscriptions.length + templates.length,
               subscriptions,
               templates,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  }
+
+  /**
+   * S7: month-end balance per account plus the consolidated net worth by
+   * currency, over the S5 `YYYY-MM` window (same default, same refusal of a
+   * malformed or inverted range).
+   *
+   * Tique stores no opening balance and no snapshots (L2), so the history is
+   * derived: each account's current balance already contains all of its
+   * movements, and the pure rule in `account-balance-history` walks backwards
+   * from it with the repository's exact balance semantics. One account read and
+   * one movement read answer the whole window, whatever its length. Months use
+   * the UTC keys of the window. Nothing is written and nothing outside the
+   * token owner is read.
+   */
+  async getNetWorthHistory(
+    adminUser: McpActor,
+    args: { from_month?: string; to_month?: string },
+  ) {
+    const resolved = resolveMonthWindow(
+      { fromMonth: args.from_month, toMonth: args.to_month },
+      new Date(),
+    );
+
+    if ('error' in resolved) {
+      throw new BadRequestException(resolved.error);
+    }
+
+    const { window } = resolved;
+
+    const [accounts, movements] = await Promise.all([
+      this.prisma.account.findMany({
+        where: { userId: adminUser.id },
+        orderBy: { name: 'asc' },
+      }),
+      // Every movement from the window start on: the months inside it and the
+      // ones after it, which the backward replay needs to undo.
+      this.prisma.transaction.findMany({
+        where: {
+          userId: adminUser.id,
+          date: { gte: window.start },
+        },
+        select: {
+          accountId: true,
+          destinationAccountId: true,
+          amount: true,
+          destinationAmount: true,
+          type: true,
+          date: true,
+        },
+      }),
+    ]);
+
+    const months = deriveMonthEndNetWorth(
+      accounts,
+      movements,
+      window.months,
+      window.endExclusive,
+    );
+
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              from_month: window.fromMonth,
+              to_month: window.toMonth,
+              // No snapshots exist (L2): every balance is replayed backwards
+              // from the account's current one, never read as of its date.
+              balance_basis: 'derived_from_current_balance',
+              month_count: months.length,
+              account_count: accounts.length,
+              months: months.map((month) => ({
+                month: month.month,
+                accounts: month.accounts,
+                net_worth_by_currency: month.netWorthByCurrency,
+              })),
             },
             null,
             2,

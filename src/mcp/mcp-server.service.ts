@@ -10,7 +10,7 @@ import { McpServerFactory } from './mcp-server.factory';
  * The local stdio MCP server (`bun run mcp:start`, S7). Its behavior is
  * unchanged: one server for the whole process, the acting user resolved by
  * `McpAuthService` (MCP_USER_ID, MCP_USER_EMAIL, then the first active ADMIN)
- * and all ten tools registered. The HTTP route does not use this service: it
+ * and all twelve tools registered. The HTTP route does not use this service: it
  * builds a server per request through `McpServerFactory`.
  */
 @Injectable()

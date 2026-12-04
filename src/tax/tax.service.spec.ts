@@ -618,7 +618,7 @@ describe('TaxService S9 — November 2026 ground truth', () => {
     // L5.1: 2800 − 326.40 − 328.94 (NOT the spec's double-counted 2048.66)
     expect(checklist.remainingTaxCredit).toBe(2144.66);
     expect(checklist.cashPaymentDue).toBe(0);
-    // Digit 3 keeps working through SUNAT_DUE_DATES_2026_DIGIT_3
+    // Digit 3 keeps working through the digit-keyed SUNAT table (S8)
     expect(checklist.rucLastDigit).toBe(3);
     expect(checklist.filingDueDate).toBe('2026-12-18');
   });
@@ -702,5 +702,245 @@ describe('TaxService S9 — November 2026 ground truth', () => {
     expect(prisma.initialTaxCredit.findUnique).toHaveBeenNthCalledWith(2, {
       where: { userId_fiscalYear: { userId: 'user-1', fiscalYear: 2026 } },
     });
+  });
+});
+
+/**
+ * S8 — `tique_get_tax_calendar`. The fiscal year as the user's RUC digit sees
+ * it: the SUNAT due-date table made digit-generic, the 4th-category income and
+ * 8% advance of each month, the remaining credit after each month, and a
+ * filing status. Tique stores no SUNAT declaration, so the status reflects the
+ * only declaration evidence it records: the RHE of the month (S4's rule).
+ */
+describe('TaxService getTaxCalendar (S8)', () => {
+  let service: TaxService;
+  let prisma: PrismaService;
+
+  const priorJanOctPen = {
+    id: 'tx-prior',
+    type: 'INCOME',
+    amount: 4080,
+    exchangeRate: null,
+    taxCategory: 'FOURTH_CATEGORY_INCOME',
+    note: 'RHE Datincorp enero-octubre',
+    date: new Date('2026-10-15T15:00:00.000Z'),
+    account: { currency: 'PEN' },
+  };
+  const rheNov16 = {
+    id: 'tx-rhe-16',
+    type: 'INCOME',
+    amount: 600,
+    exchangeRate: 3.398,
+    taxCategory: 'FOURTH_CATEGORY_INCOME',
+    note: 'RHE Datincorp 16-nov USD 600 @ 3.398 compra',
+    date: new Date('2026-11-16T15:00:00.000Z'),
+    account: { currency: 'USD' },
+  };
+  const rheNov30 = {
+    id: 'tx-rhe-30',
+    type: 'INCOME',
+    amount: 600,
+    exchangeRate: 3.455,
+    taxCategory: 'FOURTH_CATEGORY_INCOME',
+    note: 'RHE Datincorp 30-nov USD 600 @ 3.455 compra',
+    date: new Date('2026-11-30T15:00:00.000Z'),
+    account: { currency: 'USD' },
+  };
+
+  beforeEach(() => {
+    prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ taxRuc: '10705438233' }),
+        update: vi.fn(),
+      },
+      transaction: {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
+      initialTaxCredit: {
+        findUnique: vi.fn().mockResolvedValue({ amount: 2800 }),
+      },
+    } as unknown as PrismaService;
+
+    service = new TaxService(prisma);
+  });
+
+  it('arma los 12 meses con el vencimiento del dígito del RUC (S8)', async () => {
+    const calendar = await service.getTaxCalendar('user-1', 2026);
+
+    expect(calendar.fiscalYear).toBe(2026);
+    expect(calendar.rucLastDigit).toBe(3);
+    expect(calendar.dueDateSource).toBe('SUNAT_TABLE');
+    expect(calendar.initialTaxCredit).toBe(2800);
+    expect(calendar.remainingTaxCredit).toBe(2800);
+    expect(calendar.months.map((month) => month.period)).toEqual([
+      '2026-01',
+      '2026-02',
+      '2026-03',
+      '2026-04',
+      '2026-05',
+      '2026-06',
+      '2026-07',
+      '2026-08',
+      '2026-09',
+      '2026-10',
+      '2026-11',
+      '2026-12',
+    ]);
+    // A month without movements: nothing filed, no advance, full credit.
+    expect(calendar.months[0]).toEqual({
+      period: '2026-01',
+      dueDate: '2026-02-18',
+      dueDateSource: 'SUNAT_TABLE',
+      dueDatePassed: true,
+      status: 'PENDING',
+      statusBasis: null,
+      rheRecorded: false,
+      fourthCategoryIncome: 0,
+      advanceTax: 0,
+      compensatedCredit: 0,
+      cashPaymentDue: 0,
+      remainingTaxCredit: 2800,
+    });
+    expect(calendar.months[11].dueDate).toBe('2027-01-20');
+  });
+
+  it('es digit-generic: otro dígito o sin RUC usan el día 20 genérico (S8)', async () => {
+    (prisma.user.findUnique as any).mockResolvedValue({ taxRuc: '10456789014' });
+    const foreignDigit = await service.getTaxCalendar('user-1', 2026);
+
+    expect(foreignDigit.rucLastDigit).toBe(4);
+    expect(foreignDigit.dueDateSource).toBe('GENERIC_DAY_20');
+    expect(foreignDigit.months[10].dueDate).toBe('2026-11-20');
+    expect(foreignDigit.months[10].dueDateSource).toBe('GENERIC_DAY_20');
+
+    (prisma.user.findUnique as any).mockResolvedValue({ taxRuc: null });
+    const noRuc = await service.getTaxCalendar('user-1', 2026);
+
+    expect(noRuc.rucLastDigit).toBeNull();
+    expect(noRuc.dueDateSource).toBe('GENERIC_DAY_20');
+    expect(noRuc.months[0].dueDate).toBe('2026-01-20');
+  });
+
+  it('deriva el ingreso 4ta del mes en PEN, el 8% y el saldo a favor (S8)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      priorJanOctPen,
+      rheNov16,
+      rheNov30,
+    ]);
+
+    const calendar = await service.getTaxCalendar('user-1', 2026);
+    const september = calendar.months[8];
+    const october = calendar.months[9];
+    const november = calendar.months[10];
+
+    expect(september.remainingTaxCredit).toBe(2800);
+
+    // 4,080 PEN de renta 4ta acumulada de enero a octubre.
+    expect(october.fourthCategoryIncome).toBe(4080);
+    expect(october.advanceTax).toBe(326.4);
+    expect(october.compensatedCredit).toBe(0);
+    expect(october.cashPaymentDue).toBe(0);
+    expect(october.remainingTaxCredit).toBe(2473.6);
+
+    // 600 × 3.398 + 600 × 3.455 = 4,111.80 (S1/L5.2).
+    expect(november.fourthCategoryIncome).toBe(4111.8);
+    expect(november.advanceTax).toBe(328.94);
+    expect(november.compensatedCredit).toBe(326.4);
+    expect(november.cashPaymentDue).toBe(0);
+    expect(november.remainingTaxCredit).toBe(2144.66);
+    expect(november.rheRecorded).toBe(true);
+    expect(november.status).toBe('DECLARED');
+    expect(november.statusBasis).toBe('RHE_RECORDED');
+
+    // El año reporta el saldo tras el último mes registrado.
+    expect(calendar.remainingTaxCredit).toBe(2144.66);
+  });
+
+  it('cada mes coincide con getMonthlyTaxChecklist (S8)', async () => {
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([priorJanOctPen, rheNov16, rheNov30])
+      .mockResolvedValueOnce([rheNov16, rheNov30])
+      .mockResolvedValueOnce([priorJanOctPen]);
+
+    const calendar = await service.getTaxCalendar('user-1', 2026);
+    const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
+    const november = calendar.months[10];
+
+    expect(november.fourthCategoryIncome).toBe(
+      checklist.totalMonthly4thIncome,
+    );
+    expect(november.advanceTax).toBe(checklist.calculatedMonthlyAdvanceTax);
+    expect(november.compensatedCredit).toBe(
+      checklist.prepaymentsCompensatedYtd,
+    );
+    expect(november.cashPaymentDue).toBe(checklist.cashPaymentDue);
+    expect(november.remainingTaxCredit).toBe(checklist.remainingTaxCredit);
+    expect(november.dueDate).toBe(checklist.filingDueDate);
+    expect(november.rheRecorded).toBe(checklist.datincorpRheIssued);
+  });
+
+  it('un mes sin RHE registrado queda PENDING aunque tenga renta (S8)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      {
+        amount: 1000,
+        exchangeRate: null,
+        note: 'Honorarios sin RHE',
+        date: new Date('2026-03-10T15:00:00.000Z'),
+        account: { currency: 'PEN' },
+      },
+    ]);
+
+    const march = (await service.getTaxCalendar('user-1', 2026)).months[2];
+
+    expect(march.fourthCategoryIncome).toBe(1000);
+    expect(march.advanceTax).toBe(80);
+    expect(march.rheRecorded).toBe(false);
+    expect(march.status).toBe('PENDING');
+    expect(march.statusBasis).toBeNull();
+  });
+
+  it('dueDatePassed distingue vencimientos pasados y futuros (S8)', async () => {
+    const past = await service.getTaxCalendar('user-1', 2020);
+    const future = await service.getTaxCalendar('user-1', 2030);
+
+    expect(past.months.every((month) => month.dueDatePassed)).toBe(true);
+    expect(future.months.every((month) => month.dueDatePassed)).toBe(false);
+    expect(future.months[0].period).toBe('2030-01');
+    expect(future.dueDateSource).toBe('GENERIC_DAY_20');
+  });
+
+  it('lee solo las rentas del usuario y su crédito del año, sin escribir (S8)', async () => {
+    await service.getTaxCalendar('user-1', 2026);
+
+    expect(prisma.transaction.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.transaction.findMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'user-1',
+        type: 'INCOME',
+        taxCategory: 'FOURTH_CATEGORY_INCOME',
+        date: {
+          gte: new Date(2026, 0, 1),
+          lte: new Date(2026, 11, 31, 23, 59, 59),
+        },
+      },
+      select: {
+        amount: true,
+        exchangeRate: true,
+        date: true,
+        note: true,
+        account: { select: { currency: true } },
+      },
+    });
+    expect(prisma.initialTaxCredit.findUnique).toHaveBeenCalledWith({
+      where: { userId_fiscalYear: { userId: 'user-1', fiscalYear: 2026 } },
+    });
+
+    expect(prisma.transaction.create).not.toHaveBeenCalled();
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
+    expect(prisma.transaction.delete).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 });

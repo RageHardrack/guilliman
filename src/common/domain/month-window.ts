@@ -40,6 +40,23 @@ function startOfMonth(monthKey: string): Date {
 }
 
 /**
+ * The server-local first and last instants of a `YYYY-MM` month: the calendar
+ * the tax surfaces (`getMonthlyTaxChecklist` and `getTaxCalendar`, S8) bucket a
+ * row with, so the two can never disagree about which month a payment belongs
+ * to. `resolveMonthWindow` above is UTC on purpose: it builds its own range.
+ */
+export function localMonthRange(monthKey: string): {
+  start: Date;
+  endInclusive: Date;
+} {
+  const [year, month] = monthKey.split('-').map(Number);
+  return {
+    start: new Date(year, month - 1, 1),
+    endInclusive: new Date(year, month, 0, 23, 59, 59),
+  };
+}
+
+/**
  * Resolve a requested cash-flow window.
  *
  * - Both keys are optional; an omitted one is defaulted.

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { TaxCategory, TaxDeductionType } from '@prisma/client';
 
@@ -8,11 +12,30 @@ import {
   penOrRawAmount,
   toPenAmount,
 } from '../../common/domain/pen-conversion';
+import {
+  recurrenceLabel,
+  sumMonthlyCosts,
+} from '../../common/domain/recurring';
+import {
+  monthKeyOf,
+  resolveMonthWindow,
+} from '../../common/domain/month-window';
 import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 /** S2: the row cap of `tique_list_transactions` matches its schema. */
 const LIST_TRANSACTIONS_DEFAULT_LIMIT = 50;
 const LIST_TRANSACTIONS_MAX_LIMIT = 200;
+
+/** S5: how many expense categories one month reports. */
+const CASH_FLOW_TOP_CATEGORIES = 10;
+
+/** Per-month accumulator inside the cash-flow window. */
+interface MonthBucket {
+  income: number;
+  expense: number;
+  /** Expense totals keyed by category id, with the name to report. */
+  categories: Map<string, { name: string | null; amount: number }>;
+}
 
 @Injectable()
 export class FinanceTools {
@@ -344,6 +367,226 @@ export class FinanceTools {
               limit: take,
               count: rows.length,
               transactions: rows,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  }
+
+  /**
+   * S5: weekly/monthly financial health over a `YYYY-MM` window. One windowed
+   * query carries every row the math needs, so a 6-month report is 2 reads
+   * (transactions and active subscriptions) instead of one per transaction.
+   * Months bucket in the same UTC calendar the window is built in, so a row can
+   * never fall outside the range that selected it.
+   *
+   * Money basis is the shared L5.2 rule (`penOrRawAmount`), exactly as the
+   * release-1 budget audit reads it: a USD row with a stored PEN-per-USD rate
+   * counts converted, a VES row or a rate-less USD row stays raw. `savingsRate`
+   * is `(income - expense) / income` as a 4-decimal ratio, and `null` when the
+   * month has no income: a rate over zero income is undefined, not zero.
+   */
+  async getCashFlow(
+    adminUser: McpActor,
+    args: { from_month?: string; to_month?: string },
+  ) {
+    const resolved = resolveMonthWindow(
+      { fromMonth: args.from_month, toMonth: args.to_month },
+      new Date(),
+    );
+
+    if ('error' in resolved) {
+      throw new BadRequestException(resolved.error);
+    }
+
+    const { window } = resolved;
+
+    const [transactions, subscriptions] = await Promise.all([
+      this.prisma.transaction.findMany({
+        where: {
+          userId: adminUser.id,
+          type: { in: ['INCOME', 'EXPENSE'] },
+          date: { gte: window.start, lt: window.endExclusive },
+        },
+        select: {
+          date: true,
+          type: true,
+          amount: true,
+          exchangeRate: true,
+          categoryId: true,
+          category: { select: { name: true } },
+          account: { select: { currency: true } },
+        },
+      }),
+      // S5 fixed costs: only what is actually active, and only the fields the
+      // monthly sum reads.
+      this.prisma.subscription.findMany({
+        where: { userId: adminUser.id, isActive: true },
+        select: {
+          amount: true,
+          frequency: true,
+          customIntervalDays: true,
+        },
+      }),
+    ]);
+
+    const buckets = new Map<string, MonthBucket>();
+    for (const month of window.months) {
+      buckets.set(month, { income: 0, expense: 0, categories: new Map() });
+    }
+
+    for (const tx of transactions) {
+      const bucket = buckets.get(monthKeyOf(tx.date));
+      // Outside the month list (a window edge) means it is not reported.
+      if (!bucket) {
+        continue;
+      }
+
+      const pen = penOrRawAmount(tx);
+
+      if (tx.type === 'INCOME') {
+        bucket.income += pen;
+        continue;
+      }
+
+      bucket.expense += pen;
+      const key = tx.categoryId ?? '__uncategorized__';
+      const current = bucket.categories.get(key);
+      if (current) {
+        current.amount += pen;
+      } else {
+        bucket.categories.set(key, {
+          name: tx.category?.name ?? null,
+          amount: pen,
+        });
+      }
+    }
+
+    const round2 = (value: number) => Math.round(value * 100) / 100;
+
+    const months = window.months.map((month) => {
+      const bucket = buckets.get(month) as MonthBucket;
+      const income = round2(bucket.income);
+      const expense = round2(bucket.expense);
+      const net = round2(income - expense);
+
+      return {
+        month,
+        income,
+        expense,
+        net,
+        savingsRate:
+          income > 0 ? Math.round((net / income) * 10000) / 10000 : null,
+        topCategories: [...bucket.categories.values()]
+          .sort((a, b) => b.amount - a.amount)
+          .slice(0, CASH_FLOW_TOP_CATEGORIES)
+          .map((entry) => ({
+            category: entry.name,
+            amount: round2(entry.amount),
+          })),
+      };
+    });
+
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              from_month: window.fromMonth,
+              to_month: window.toMonth,
+              months,
+              // S5: the monthly cost of the recurring rows. Subscriptions carry
+              // no PEN rate of their own, so — like the budget audit before
+              // S3 — amounts of different currencies add up raw.
+              fixedMonthlyCosts: sumMonthlyCosts(subscriptions),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  }
+
+  /**
+   * S6: the rows behind the fixed-cost forecast. The spec names one flat list
+   * for both sources; each item carries exactly the seven fields it asks for,
+   * grouped by source because the two differ in what `recurrence` can mean:
+   * `TransactionTemplate` has no recurrence in the schema (L2), so it reports
+   * `null` rather than an invented frequency, and its `amount` is the template
+   * preset, not a scheduled charge.
+   */
+  async getRecurringPayments(adminUser: McpActor) {
+    const [subscriptionRows, templateRows] = await Promise.all([
+      this.prisma.subscription.findMany({
+        where: { userId: adminUser.id, isActive: true },
+        orderBy: { nextDueDate: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          amount: true,
+          currency: true,
+          frequency: true,
+          customIntervalDays: true,
+          nextDueDate: true,
+          categoryId: true,
+        },
+      }),
+      // A template has no active flag: the row itself is the intent to repeat.
+      this.prisma.transactionTemplate.findMany({
+        where: { userId: adminUser.id },
+        orderBy: [
+          { lastUsedAt: { sort: 'desc', nulls: 'last' } },
+          { name: 'asc' },
+        ],
+        select: {
+          id: true,
+          name: true,
+          defaultAmount: true,
+          categoryId: true,
+          account: { select: { currency: true } },
+        },
+      }),
+    ]);
+
+    const subscriptions = subscriptionRows.map((sub) => ({
+      id: sub.id,
+      label: sub.name,
+      amount: sub.amount,
+      currency: sub.currency,
+      // L3e: `frequency` (+ its custom interval) is the spec's `recurrence`.
+      recurrence: recurrenceLabel({
+        frequency: sub.frequency,
+        customIntervalDays: sub.customIntervalDays,
+      }),
+      nextExpectedDate: sub.nextDueDate,
+      categoryId: sub.categoryId,
+    }));
+
+    const templates = templateRows.map((tpl) => ({
+      id: tpl.id,
+      label: tpl.name,
+      amount: tpl.defaultAmount,
+      // L3c: the row has no currency column; the account carries it.
+      currency: tpl.account?.currency ?? null,
+      recurrence: null,
+      nextExpectedDate: null,
+      categoryId: tpl.categoryId,
+    }));
+
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              count: subscriptions.length + templates.length,
+              subscriptions,
+              templates,
             },
             null,
             2,

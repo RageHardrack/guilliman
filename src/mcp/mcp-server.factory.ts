@@ -8,6 +8,7 @@ import { FinanceTools } from './tools/finance.tools';
 import {
   CreateTransactionSchema,
   GetBudgetAuditSchema,
+  GetCashFlowSchema,
   GetFiscalSummarySchema,
   GetMonthlyTaxChecklistSchema,
   GetNetWorthAndLiquiditySchema,
@@ -22,7 +23,7 @@ import {
  */
 export type McpToolset = 'read-only' | 'stdio';
 
-/** The six read tools `tools/list` shows over HTTP (S6, S2). */
+/** The eight read tools `tools/list` shows over HTTP (S6, S2, S5). */
 export const MCP_READ_ONLY_TOOL_NAMES = [
   'tique_get_fiscal_summary',
   'tique_get_monthly_tax_checklist',
@@ -30,6 +31,8 @@ export const MCP_READ_ONLY_TOOL_NAMES = [
   'tique_get_net_worth_and_liquidity',
   'tique_get_budget_audit',
   'tique_list_transactions',
+  'tique_get_cash_flow',
+  'tique_get_recurring_payments',
 ] as const;
 
 /** The two write tools, stdio only (S6, S7). */
@@ -108,6 +111,22 @@ export class McpServerFactory {
       'Lista transacciones del dueño del token con filtros de período (YYYY-MM), búsqueda en la nota y tipo, incluyendo moneda de la cuenta y su conversión a PEN cuando hay tasa.',
       ListTransactionsSchema,
       async (args) => this.financeTools.listTransactions(actor, args),
+    );
+
+    server.tool(
+      'tique_get_cash_flow',
+      'Reporte de flujo de caja por mes sobre una ventana YYYY-MM (por defecto los últimos 6 meses): ingreso, gasto, neto, tasa de ahorro, desglose de gastos por categoría (top 10) y los costos fijos mensuales normalizados de las suscripciones activas.',
+      GetCashFlowSchema,
+      async (args) => this.financeTools.getCashFlow(actor, args),
+    );
+
+    // S6 has no input at all. Registering without a schema (instead of an
+    // empty one) is deliberate: an empty raw shape makes the SDK reject a call
+    // that omits `arguments`, and a no-argument tool must answer that.
+    server.tool(
+      'tique_get_recurring_payments',
+      'Lista los pagos recurrentes del dueño del token (suscripciones activas y plantillas de transacción) con id, label, amount, currency, recurrence, nextExpectedDate y categoryId, para proyectar costos fijos y detectar deriva de precios.',
+      async () => this.financeTools.getRecurringPayments(actor),
     );
 
     if (toolset === 'stdio') {

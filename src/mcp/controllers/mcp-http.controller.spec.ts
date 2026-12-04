@@ -252,7 +252,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
     expect(body.result.protocolVersion).toBe('2025-06-18');
   });
 
-  it('tools/list expone exactamente las 6 herramientas de lectura', async () => {
+  it('tools/list expone exactamente las 8 herramientas de lectura', async () => {
     const res = await post(rpc(2, 'tools/list', {}), TOKEN_A);
 
     expect(res.statusCode).toBe(200);
@@ -260,7 +260,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
       (tool: { name: string }) => tool.name,
     );
     expect([...names].sort()).toEqual([...MCP_READ_ONLY_TOOL_NAMES].sort());
-    expect(names).toHaveLength(6);
+    expect(names).toHaveLength(8);
     expect(names).not.toContain('tique_create_transaction');
     expect(names).not.toContain('tique_record_debt_payment');
   });

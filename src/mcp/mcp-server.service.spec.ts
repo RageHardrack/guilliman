@@ -29,7 +29,7 @@ const ENV_ADMIN: User = {
 
 /**
  * S7: `bun run mcp:start` keeps its behavior — the env / first-ADMIN user and
- * all seven tools, now built by the same factory the HTTP route uses.
+ * every tool, now built by the same factory the HTTP route uses.
  */
 describe('McpServerService (stdio)', () => {
   let authService: McpAuthService;
@@ -61,6 +61,15 @@ describe('McpServerService (stdio)', () => {
       getBudgetAudit: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{}' }],
       }),
+      listTransactions: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"count":0}' }],
+      }),
+      getCashFlow: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"months":[]}' }],
+      }),
+      getRecurringPayments: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"count":0}' }],
+      }),
       createTransaction: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"transaction":{}}' }],
       }),
@@ -75,7 +84,7 @@ describe('McpServerService (stdio)', () => {
     );
   });
 
-  it('expone las 8 herramientas al usuario resuelto por el entorno', async () => {
+  it('expone las 10 herramientas al usuario resuelto por el entorno', async () => {
     const [clientLeg, serverLeg] = InMemoryTransport.createLinkedPair();
     await service.startStdioServer(serverLeg);
 
@@ -86,12 +95,12 @@ describe('McpServerService (stdio)', () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(8);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(10);
     expect(
       tools
         .map((tool) => tool.name)
         .filter((name) => name.startsWith('tique_')),
-    ).toHaveLength(8);
+    ).toHaveLength(10);
 
     await client.callTool({
       name: 'tique_create_transaction',
@@ -111,7 +120,7 @@ describe('McpServerService (stdio)', () => {
     );
   });
 
-  it('el modo stdio no es de solo lectura: incluye las 5 de lectura además', async () => {
+  it('el modo stdio no es de solo lectura: incluye las 8 de lectura además', async () => {
     const [clientLeg, serverLeg] = InMemoryTransport.createLinkedPair();
     await service.startStdioServer(serverLeg);
     const client = new Client({ name: 'stdio-spec-2', version: '1.0.0' });

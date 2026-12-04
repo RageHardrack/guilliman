@@ -86,6 +86,34 @@ export const ListTransactionsSchema = {
     .describe('Máximo de filas a retornar (default 50, tope 200)'),
 };
 
+/**
+ * S5: the cash-flow window. Both months are optional and use the same
+ * `YYYY-MM` rule the other period inputs already enforce; the tool defaults the
+ * range (last 6 months) and refuses an inverted one.
+ */
+export const GetCashFlowSchema = {
+  from_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      "Primer mes de la ventana en formato YYYY-MM (opcional, por defecto 5 meses antes de 'to_month')",
+    ),
+  to_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      'Último mes de la ventana en formato YYYY-MM (opcional, por defecto el mes actual)',
+    ),
+};
+
 export const CreateTransactionSchema = {
   account_id: z
     .string()

@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **mcp**: two read-only Phase D tools, both in `MCP_READ_ONLY_TOOL_NAMES`, so `tools/list` over HTTP now shows 8 tools (stdio serves all 10). Nothing is written and every read is scoped to the acting user.
+  - `tique_get_cash_flow`: inputs `from_month` and `to_month` (`YYYY-MM`, both optional; the window defaults to the last 6 months ending with the current one, and a malformed or inverted window is refused before any read). Per month it reports `income`, `expense`, `net`, `savingsRate` and `topCategories` (the 10 largest expense categories, uncategorized spending grouped under `category: null`), plus a window-level `fixedMonthlyCosts`. `savingsRate` is `(income - expense) / income` rounded to 4 decimals, and `null` in a month with no income rather than a fake 0. The whole report costs 2 queries: one windowed transaction read (no per-transaction N+1) and one active-subscription read. Income and expense money uses the existing L5.2 rule, so a USD row converts with its stored PEN rate while a VES row or a rate-less USD row keeps its raw amount — the same basis `tique_get_budget_audit` reports.
+  - `tique_get_recurring_payments`: no input. Returns every active `Subscription` and every `TransactionTemplate` of the token owner as `id`, `label`, `amount`, `currency`, `recurrence`, `nextExpectedDate` and `categoryId`, split into `subscriptions` and `templates` so a consumer still knows what each row is. `Subscription.frequency` maps to `recurrence` (a `CUSTOM` recurrence reads `CUSTOM_<days>D`) and `nextDueDate` to `nextExpectedDate`. `TransactionTemplate` has no recurrence and no due date in the schema, so those are `null` rather than an invented MONTHLY, and its `currency` comes from its account (L3c).
+- **common**: pure rules behind those tools. `resolveMonthWindow` turns optional `YYYY-MM` bounds into the month list and the UTC read range, defaulting the window and refusing a malformed or inverted one. `monthlyEquivalentAmount` / `sumMonthlyCosts` / `recurrenceLabel` normalize recurrence to a monthly amount with the same factors the Tique UI already uses (`SavingsCapacityCalculatorService.normalizeSubscriptionMonthly`), so the MCP surface and the app never disagree about what a WEEKLY cost is per month; an unknown frequency stays as-is.
+
 ## [0.8.0] - 2026-12-04
 
 ### Added

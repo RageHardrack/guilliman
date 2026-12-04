@@ -57,6 +57,12 @@ describe('McpServerFactory', () => {
       listTransactions: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"count":0,"transactions":[]}' }],
       }),
+      getCashFlow: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"months":[]}' }],
+      }),
+      getRecurringPayments: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"count":0}' }],
+      }),
       createTransaction: vi.fn(),
       recordDebtPayment: vi.fn(),
     } as unknown as FinanceTools;
@@ -77,24 +83,70 @@ describe('McpServerFactory', () => {
     return client;
   }
 
-  it('registra exactamente las 6 herramientas de lectura', async () => {
+  it('registra exactamente las 8 herramientas de lectura', async () => {
     const client = await connect('read-only');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_READ_ONLY_TOOL_NAMES].sort(),
     );
-    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(6);
+    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(8);
   });
 
-  it('registra las 8 herramientas para stdio', async () => {
+  it('registra las 10 herramientas para stdio', async () => {
     const client = await connect('stdio');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(8);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(10);
+  });
+
+  it('expone las dos herramientas Phase D sobre el protocolo real (S5, S6)', async () => {
+    const client = await connect('read-only');
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toContain('tique_get_cash_flow');
+    expect(names).toContain('tique_get_recurring_payments');
+
+    const cashFlow = await client.callTool({
+      name: 'tique_get_cash_flow',
+      arguments: { from_month: '2026-06', to_month: '2026-11' },
+    });
+    expect(cashFlow.isError).not.toBe(true);
+    expect(financeTools.getCashFlow).toHaveBeenCalledWith(OWNER, {
+      from_month: '2026-06',
+      to_month: '2026-11',
+    });
+
+    // S6: la herramienta no recibe argumentos.
+    const recurring = await client.callTool({
+      name: 'tique_get_recurring_payments',
+      arguments: {},
+    });
+    expect(recurring.isError).not.toBe(true);
+    expect(financeTools.getRecurringPayments).toHaveBeenCalledWith(OWNER);
+
+    // Un `tools/call` sin `arguments` debe responder igual: por eso la
+    // herramienta se registra sin esquema en lugar de uno vacío.
+    const bare = await client.callTool({
+      name: 'tique_get_recurring_payments',
+    });
+    expect(bare.isError).not.toBe(true);
+    expect(financeTools.getRecurringPayments).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechaza un mes fuera de rango antes de llegar a la herramienta (S5)', async () => {
+    const client = await connect('read-only');
+
+    const attempt = await client.callTool({
+      name: 'tique_get_cash_flow',
+      arguments: { from_month: '2026-13' },
+    });
+
+    expect(attempt.isError).toBe(true);
+    expect(financeTools.getCashFlow).not.toHaveBeenCalled();
   });
 
   it('ejecuta las herramientas de lectura como el usuario del servidor', async () => {

@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
 ### Added
 
 - **exchange-rates**: SUNAT buy rate by payment date (`GetSunatBuyRateUseCase`). `SunatRateProvider.fetchBuyRateForDay('YYYY-MM-DD')` reads the official **compra** (PEN per USD) of a specific day from `api.apis.net.pe`; a day SUNAT did not publish reuses the previous published close, walking back day by day but never more than 7 days, and resolved days are cached in memory because past rates are immutable. No schema change: the durable record stays the rate on the transaction. The latest-only `open.er-api.com` fallback is deliberately not used for a dated lookup, since it would attach today's rate to another date.

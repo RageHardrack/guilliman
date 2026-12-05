@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Added
 
 - **mcp**: four read-only Phase D tools, all in `MCP_READ_ONLY_TOOL_NAMES`, so `tools/list` over HTTP now shows 10 tools (stdio serves all 12). Nothing is written and every read is scoped to the acting user.

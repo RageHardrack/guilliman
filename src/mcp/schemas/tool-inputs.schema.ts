@@ -146,8 +146,12 @@ export const GetTaxCalendarSchema = {
   fiscal_year: z
     .number()
     .int()
+    .min(2000, 'El año fiscal debe ser 2000 o posterior')
+    .max(2100, 'El año fiscal no puede pasar de 2100')
     .default(2026)
-    .describe('Año fiscal del calendario de vencimientos (ej. 2026)'),
+    .describe(
+      'Año fiscal del calendario de vencimientos, entre 2000 y 2100 (ej. 2026)',
+    ),
 };
 
 export const CreateTransactionSchema = {

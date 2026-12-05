@@ -170,6 +170,47 @@ describe('McpServerFactory', () => {
     });
   });
 
+  it('rechaza un año fiscal fuera de rango antes de llegar a la herramienta (S8)', async () => {
+    const client = await connect('read-only');
+
+    // A negative or absurd year used to build a bogus 1900 calendar.
+    for (const fiscal_year of [-5, 1900, 1999, 2101]) {
+      const attempt = await client.callTool({
+        name: 'tique_get_tax_calendar',
+        arguments: { fiscal_year },
+      });
+      expect(attempt.isError).toBe(true);
+    }
+
+    expect(fiscalTools.getTaxCalendar).not.toHaveBeenCalled();
+
+    // 2000 y 2100 son los bordes aceptados, ambos inclusive.
+    for (const fiscal_year of [2000, 2100]) {
+      const accepted = await client.callTool({
+        name: 'tique_get_tax_calendar',
+        arguments: { fiscal_year },
+      });
+      expect(accepted.isError).not.toBe(true);
+    }
+
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2000,
+    });
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2100,
+    });
+
+    // Sin año, el esquema conserva el 2026 por defecto.
+    const byDefault = await client.callTool({
+      name: 'tique_get_tax_calendar',
+      arguments: {},
+    });
+    expect(byDefault.isError).not.toBe(true);
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2026,
+    });
+  });
+
   it('rechaza un mes fuera de rango antes de llegar a la herramienta (S5)', async () => {
     const client = await connect('read-only');
 

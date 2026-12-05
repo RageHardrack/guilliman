@@ -18,6 +18,11 @@ All notable changes to this project are documented in this file. The format foll
 
 - **tax**: the SUNAT monthly filing schedule moved out of `tax-rules.constant.ts` into `src/tax/domain/sunat-due-dates.ts`, keyed by fiscal year and RUC last digit instead of a single digit-3 constant. Only the verified 2026 digit-3 table is published; any other digit or year keeps the day-20 fallback the checklist already used, now reported with its source (`SUNAT_TABLE` or `GENERIC_DAY_20`). `getMonthlyTaxChecklist` reports the same `filingDueDate` it did before for every digit, and the month bucketing of both tax surfaces comes from one shared `localMonthRange` rule.
 
+### Fixed
+
+- **tax**: `tique_get_tax_calendar` compares each SUNAT due date against the server-local calendar day (the same day `localMonthRange` buckets the months with) instead of the UTC day. In Lima an evening on the due date is already the next UTC day, so `dueDatePassed` used to flip to `true` up to five hours before the due date had passed locally. `localDateKey` in `src/common/domain/month-window.ts` is now that day, shared by the tax surfaces.
+- **mcp**: `tique_get_tax_calendar` bounds `fiscal_year` to 2000-2100 inclusive, default 2026. A negative or absurd year is refused by the input schema before the tool runs, instead of building a bogus calendar (a negative year came out as 1900).
+
 ## [0.8.0] - 2026-12-04
 
 ### Added

@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import type { Mock } from 'vitest';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { TaxService } from './tax.service';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
@@ -902,14 +902,52 @@ describe('TaxService getTaxCalendar (S8)', () => {
     expect(march.statusBasis).toBeNull();
   });
 
-  it('dueDatePassed distingue vencimientos pasados y futuros (S8)', async () => {
-    const past = await service.getTaxCalendar('user-1', 2020);
-    const future = await service.getTaxCalendar('user-1', 2030);
+  describe('dueDatePassed lee el día del servidor (S8)', () => {
+    // The months come from the server-local `localMonthRange`, so "today" has
+    // to be read from the same calendar: a Lima evening on the due date is
+    // already the next UTC day. The clock is pinned so the specs do not start
+    // failing once the wall clock walks past 2031-01-20.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
 
-    expect(past.months.every((month) => month.dueDatePassed)).toBe(true);
-    expect(future.months.every((month) => month.dueDatePassed)).toBe(false);
-    expect(future.months[0].period).toBe('2030-01');
-    expect(future.dueDateSource).toBe('GENERIC_DAY_20');
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('dueDatePassed distingue vencimientos pasados y futuros (S8)', async () => {
+      vi.setSystemTime(new Date('2026-12-04T15:00:00.000Z'));
+
+      const past = await service.getTaxCalendar('user-1', 2020);
+      const future = await service.getTaxCalendar('user-1', 2030);
+
+      expect(past.months.every((month) => month.dueDatePassed)).toBe(true);
+      expect(future.months.every((month) => month.dueDatePassed)).toBe(false);
+      expect(future.months[0].period).toBe('2030-01');
+      expect(future.dueDateSource).toBe('GENERIC_DAY_20');
+    });
+
+    it('no marca pasado un vencimiento que en hora local todavía no llega (S8)', async () => {
+      // 2026-12-18 is the digit-3 due date of the 2026-11 period, and
+      // 2026-12-18 21:00 in Lima is already 2026-12-19 02:00 UTC.
+      vi.setSystemTime(new Date('2026-12-19T02:00:00.000Z'));
+
+      const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
+
+      expect(november.period).toBe('2026-11');
+      expect(november.dueDate).toBe('2026-12-18');
+      expect(november.dueDatePassed).toBe(false);
+    });
+
+    it('marca pasado el vencimiento desde el día local siguiente (S8)', async () => {
+      // 2026-12-19 10:00 in Lima: the local day after the 2026-12-18 one.
+      vi.setSystemTime(new Date('2026-12-19T15:00:00.000Z'));
+
+      const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
+
+      expect(november.dueDate).toBe('2026-12-18');
+      expect(november.dueDatePassed).toBe(true);
+    });
   });
 
   it('lee solo las rentas del usuario y su crédito del año, sin escribir (S8)', async () => {

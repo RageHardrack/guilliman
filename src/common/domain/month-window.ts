@@ -57,6 +57,19 @@ export function localMonthRange(monthKey: string): {
 }
 
 /**
+ * The server-local `YYYY-MM-DD` day of an instant, read from the same calendar
+ * `localMonthRange` buckets rows with. A due date is compared with it so an
+ * evening in Lima on the due date still counts as that day instead of the next
+ * UTC one.
+ */
+export function localDateKey(instant: Date): string {
+  const year = String(instant.getFullYear()).padStart(4, '0');
+  const month = String(instant.getMonth() + 1).padStart(2, '0');
+  const day = String(instant.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Resolve a requested cash-flow window.
  *
  * - Both keys are optional; an omitted one is defaulted.

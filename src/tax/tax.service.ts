@@ -17,7 +17,7 @@ import {
   FOURTH_CATEGORY_ADVANCE_RATE,
   UIT_2026,
 } from './domain/tax-rules.constant';
-import { localMonthRange } from '../common/domain/month-window';
+import { localDateKey, localMonthRange } from '../common/domain/month-window';
 import {
   TaxDeductibleItem,
   TaxProjectionResult,
@@ -487,15 +487,14 @@ export class TaxService {
       (tx.note || '').toLowerCase().includes('datincorp'),
     );
     const datincorpRheIssued = datincorpTxs.length > 0;
-    const datincorpExpectedGross =
-      Math.round(
-        datincorpTxs.reduce((sum, tx) => sum + penOrRawAmount(tx), 0) * 100,
-      ) / 100;
+    const datincorpExpectedGross = round2(
+      datincorpTxs.reduce((sum, tx) => sum + penOrRawAmount(tx), 0),
+    );
 
     // Calculate monthly advance payment (8% of the PEN-converted income)
-    const calculatedMonthlyAdvanceTax =
-      Math.round(totalMonthly4thIncome * FOURTH_CATEGORY_ADVANCE_RATE * 100) /
-      100;
+    const calculatedMonthlyAdvanceTax = round2(
+      totalMonthly4thIncome * FOURTH_CATEGORY_ADVANCE_RATE,
+    );
 
     // Calculate compensated prepayments in previous months of the same year
     const startOfYear = new Date(fiscalYear, 0, 1);
@@ -516,8 +515,9 @@ export class TaxService {
         (sum, tx) => sum + penOrRawAmount(tx),
         0,
       );
-      prepaymentsCompensatedYtd =
-        Math.round(prior4thTotal * FOURTH_CATEGORY_ADVANCE_RATE * 100) / 100;
+      prepaymentsCompensatedYtd = round2(
+        prior4thTotal * FOURTH_CATEGORY_ADVANCE_RATE,
+      );
     }
 
     const initialTaxCreditAvailable = await this.getInitialTaxCredit(
@@ -526,22 +526,20 @@ export class TaxService {
     );
     const remainingTaxCredit = Math.max(
       0,
-      Math.round(
-        (initialTaxCreditAvailable -
+      round2(
+        initialTaxCreditAvailable -
           prepaymentsCompensatedYtd -
-          calculatedMonthlyAdvanceTax) *
-          100,
-      ) / 100,
+          calculatedMonthlyAdvanceTax,
+      ),
     );
 
     const cashPaymentDue =
       calculatedMonthlyAdvanceTax >
       initialTaxCreditAvailable - prepaymentsCompensatedYtd
-        ? Math.round(
-            (calculatedMonthlyAdvanceTax -
-              (initialTaxCreditAvailable - prepaymentsCompensatedYtd)) *
-              100,
-          ) / 100
+        ? round2(
+            calculatedMonthlyAdvanceTax -
+              (initialTaxCreditAvailable - prepaymentsCompensatedYtd),
+          )
         : 0;
 
     // S8: the due date comes from the digit-keyed table (or the generic
@@ -578,7 +576,7 @@ export class TaxService {
       datincorpRheIssued,
       datincorpExpectedGross,
       calculatedMonthlyAdvanceTax,
-      totalMonthly4thIncome: Math.round(totalMonthly4thIncome * 100) / 100,
+      totalMonthly4thIncome: round2(totalMonthly4thIncome),
       initialTaxCreditAvailable,
       prepaymentsCompensatedYtd,
       remainingTaxCredit,
@@ -637,7 +635,7 @@ export class TaxService {
       userId,
       fiscalYear,
     );
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateKey(new Date());
 
     // Gross accumulated before the month being built: the checklist's
     // `prepaymentsCompensatedYtd` reads exactly this.

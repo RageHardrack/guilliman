@@ -50,8 +50,18 @@ describe('FinanceTools', () => {
       category: {
         findFirst: vi.fn(),
       },
+      subscription: {
+        findMany: vi.fn(),
+      },
+      transactionTemplate: {
+        findMany: vi.fn(),
+      },
       $transaction: vi.fn(async (cb: any) => cb(prisma)),
     } as unknown as PrismaService;
+
+    // No recurring items by default: the Phase D tools read these too.
+    (prisma.subscription.findMany as any).mockResolvedValue([]);
+    (prisma.transactionTemplate.findMany as any).mockResolvedValue([]);
 
     // Default: the tool stores no rate, exactly as before S3.
     resolveExchangeRate = {
@@ -692,5 +702,785 @@ describe('FinanceTools tique_create_transaction over the real rate chain (S3)', 
     expect(JSON.parse(res.content[0].text).transaction.exchangeRate).toBeNull();
     expect(prisma.transaction.create).toHaveBeenCalledTimes(1);
     expect(prisma.account.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * S5: `tique_get_cash_flow`. One windowed query over the month range, per-month
+ * INCOME/EXPENSE math, a top-10 expense-category breakdown and the monthly cost
+ * of the active subscriptions. Money basis is the L5.2 `penOrRawAmount` rule,
+ * exactly as the release-1 budget audit applies it.
+ */
+describe('FinanceTools tique_get_cash_flow (S5)', () => {
+  let tools: FinanceTools;
+  let prisma: PrismaService;
+  let resolveExchangeRate: { execute: ReturnType<typeof vi.fn> };
+
+  const admin: McpActor = { id: 'admin-123' };
+
+  const income = (
+    id: string,
+    day: string,
+    amount: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    date: new Date(`${day}T12:00:00.000Z`),
+    type: 'INCOME',
+    amount,
+    exchangeRate: null,
+    categoryId: null,
+    category: null,
+    account: { currency: 'PEN' },
+    ...extra,
+  });
+
+  const expense = (
+    id: string,
+    day: string,
+    amount: number,
+    category: string | null,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    date: new Date(`${day}T12:00:00.000Z`),
+    type: 'EXPENSE',
+    amount,
+    exchangeRate: null,
+    categoryId: category,
+    category: category ? { name: category } : null,
+    account: { currency: 'PEN' },
+    ...extra,
+  });
+
+  beforeEach(() => {
+    resolveExchangeRate = { execute: vi.fn(async () => null) };
+    prisma = {
+      transaction: { findMany: vi.fn().mockResolvedValue([]) },
+      subscription: { findMany: vi.fn().mockResolvedValue([]) },
+      transactionTemplate: { findMany: vi.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+
+    tools = new FinanceTools(
+      prisma,
+      resolveExchangeRate as unknown as ResolveTransactionExchangeRateUseCase,
+    );
+  });
+
+  it('hace UNA sola query de ventana: sin N+1 por transaccion (S5)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([]);
+
+    const res = await tools.getCashFlow(admin, {
+      from_month: '2026-10',
+      to_month: '2026-11',
+    });
+
+    expect(prisma.transaction.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.transaction.findMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'admin-123',
+        type: { in: ['INCOME', 'EXPENSE'] },
+        date: {
+          gte: new Date(Date.UTC(2026, 9, 1)),
+          lt: new Date(Date.UTC(2026, 11, 1)),
+        },
+      },
+      select: {
+        date: true,
+        type: true,
+        amount: true,
+        exchangeRate: true,
+        categoryId: true,
+        category: { select: { name: true } },
+        account: { select: { currency: true } },
+      },
+    });
+
+    const parsed = JSON.parse(res.content[0].text);
+    expect(parsed.from_month).toBe('2026-10');
+    expect(parsed.to_month).toBe('2026-11');
+    expect(parsed.months).toHaveLength(2);
+    expect(parsed.months.map((m: { month: string }) => m.month)).toEqual([
+      '2026-10',
+      '2026-11',
+    ]);
+  });
+
+  it('por defecto los ultimos 6 meses, mes actual incluido (S5)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-20T15:00:00.000Z'));
+    try {
+      await tools.getCashFlow(admin, {});
+
+      const args = (prisma.transaction.findMany as any).mock.calls[0][0];
+      expect(args.where.date).toEqual({
+        gte: new Date(Date.UTC(2026, 5, 1)),
+        lt: new Date(Date.UTC(2026, 11, 1)),
+      });
+
+      const rows = (await tools.getCashFlow(admin, {})).content[0].text;
+      expect(JSON.parse(rows).months).toHaveLength(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('suma income/expense/net por mes con la base PEN de L5.2 (S5)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      income('tx-pen', '2026-11-05', 1000),
+      // L5.2: un USD con tasa stored convierte; sin tasa queda cruda.
+      income('tx-usd-rate', '2026-11-16', 600, {
+        exchangeRate: 3.398,
+        account: { currency: 'USD' },
+      }),
+      income('tx-usd-norate', '2026-11-20', 600, {
+        account: { currency: 'USD' },
+      }),
+      expense('tx-exp', '2026-11-10', 383.88, 'Restaurantes'),
+      // VES: su tasa es VES/USD, no PEN (L3f): queda cruda.
+      expense('tx-ves', '2026-11-11', 800, 'Mercado', {
+        exchangeRate: 791.66,
+        account: { currency: 'VES' },
+      }),
+      // El mes anterior aparece aunque no tenga filas.
+    ]);
+
+    const res = await tools.getCashFlow(admin, {
+      from_month: '2026-10',
+      to_month: '2026-11',
+    });
+    const [october, november] = JSON.parse(res.content[0].text).months;
+
+    // 1000 + 2038.80 + 600
+    expect(november.income).toBe(3638.8);
+    expect(november.expense).toBe(1183.88);
+    expect(november.net).toBe(2454.92);
+    expect(november.savingsRate).toBe(0.6747);
+    expect(october).toEqual({
+      month: '2026-10',
+      income: 0,
+      expense: 0,
+      net: 0,
+      savingsRate: null,
+      topCategories: [],
+    });
+  });
+
+  it('savingsRate es null cuando el mes no tiene income (S5)', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      expense('tx-exp', '2026-11-10', 100, 'Restaurantes'),
+    ]);
+
+    const single = JSON.parse(
+      (
+        await tools.getCashFlow(admin, {
+          from_month: '2026-11',
+          to_month: '2026-11',
+        })
+      ).content[0].text,
+    ).months[0];
+
+    expect(single.income).toBe(0);
+    expect(single.expense).toBe(100);
+    expect(single.net).toBe(-100);
+    expect(single.savingsRate).toBeNull();
+  });
+
+  it('desglosa por categoria: top 10 por monto, solo gastos (S5)', async () => {
+    const many = Array.from({ length: 11 }, (_unused, i) =>
+      expense(`tx-${i}`, '2026-11-12', 100 - i * 5, `cat-${i}`),
+    );
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      ...many,
+      expense('tx-none', '2026-11-13', 60, null),
+      income('tx-inc', '2026-11-14', 900, {
+        categoryId: 'cat-income',
+        category: { name: 'Sueldos' },
+      }),
+    ]);
+
+    const res = await tools.getCashFlow(admin, {
+      from_month: '2026-11',
+      to_month: '2026-11',
+    });
+    const month = JSON.parse(res.content[0].text).months[0];
+
+    expect(month.topCategories).toHaveLength(10);
+    expect(month.topCategories[0]).toEqual({
+      category: 'cat-0',
+      amount: 100,
+    });
+    // cat-10 (50) queda fuera: gana el orden por monto descendente.
+    expect(
+      month.topCategories.map((c: { category: string }) => c.category),
+    ).not.toContain('cat-10');
+    // Los gastos sin categoria se agrupan con category null.
+    expect(month.topCategories).toContainEqual({ category: null, amount: 60 });
+    // El desglose es de gastos: el income no entra.
+    expect(
+      month.topCategories.map((c: { category: string | null }) => c.category),
+    ).not.toContain('Sueldos');
+    // El total del mes sigue incluyendo los 11 gastos y el sin categoria.
+    // 100 + 95 + ... + 50 = 825, mas los 60 sin categoria.
+    expect(month.expense).toBe(885);
+  });
+
+  it('fixedMonthlyCosts normaliza por frecuencia y solo cuentas activas (S5, S6)', async () => {
+    (prisma.subscription.findMany as any).mockResolvedValue([
+      { id: 's1', amount: 100, currency: 'PEN', frequency: 'MONTHLY' },
+      { id: 's2', amount: 100, currency: 'PEN', frequency: 'WEEKLY' },
+      { id: 's3', amount: 100, currency: 'PEN', frequency: 'BIWEEKLY' },
+      { id: 's4', amount: 100, currency: 'PEN', frequency: 'BIMONTHLY' },
+      { id: 's5', amount: 100, currency: 'PEN', frequency: 'QUARTERLY' },
+      { id: 's6', amount: 120, currency: 'PEN', frequency: 'SEMIANNUAL' },
+      { id: 's7', amount: 1200, currency: 'PEN', frequency: 'YEARLY' },
+      // CUSTOM cae en la convencion de 30 dias cuando no hay intervalo.
+      {
+        id: 's8',
+        amount: 90,
+        currency: 'PEN',
+        frequency: 'CUSTOM',
+        customIntervalDays: null,
+      },
+    ]);
+
+    const res = await tools.getCashFlow(admin, {
+      from_month: '2026-11',
+      to_month: '2026-11',
+    });
+    const parsed = JSON.parse(res.content[0].text);
+
+    // 100 + 433.33 + 216.67 + 50 + 33.33 + 20 + 100 + 90
+    expect(parsed.fixedMonthlyCosts).toBe(1043.33);
+
+    expect(prisma.subscription.findMany).toHaveBeenCalledWith({
+      where: { userId: 'admin-123', isActive: true },
+      select: {
+        amount: true,
+        frequency: true,
+        customIntervalDays: true,
+      },
+    });
+  });
+
+  it('rechaza un mes mal formado y una ventana invertida sin leer datos (S5)', async () => {
+    await expect(
+      tools.getCashFlow(admin, { from_month: '2026-13' }),
+    ).rejects.toThrow(/YYYY-MM/);
+    await expect(
+      tools.getCashFlow(admin, { from_month: '2026-11', to_month: '2026-10' }),
+    ).rejects.toThrow(/from_month/);
+
+    expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * S6: `tique_get_recurring_payments`. Only the seven fields the spec names,
+ * one array per source so a consumer still knows what it is looking at.
+ */
+describe('FinanceTools tique_get_recurring_payments (S6)', () => {
+  let tools: FinanceTools;
+  let prisma: PrismaService;
+
+  const admin: McpActor = { id: 'admin-123' };
+
+  beforeEach(() => {
+    prisma = {
+      subscription: { findMany: vi.fn().mockResolvedValue([]) },
+      transactionTemplate: { findMany: vi.fn().mockResolvedValue([]) },
+      transaction: { findMany: vi.fn() },
+      $transaction: vi.fn(),
+    } as unknown as PrismaService;
+
+    tools = new FinanceTools(
+      prisma,
+      undefined as unknown as ResolveTransactionExchangeRateUseCase,
+    );
+  });
+
+  it('mapea las suscripciones activas a los 7 campos de la spec (S6)', async () => {
+    (prisma.subscription.findMany as any).mockResolvedValue([
+      {
+        id: 'sub-1',
+        name: 'Netflix',
+        amount: 15.49,
+        currency: 'USD',
+        frequency: 'MONTHLY',
+        customIntervalDays: null,
+        nextDueDate: new Date('2026-12-10T00:00:00.000Z'),
+        categoryId: 'cat-1',
+      },
+    ]);
+
+    const res = await tools.getRecurringPayments(admin);
+    const parsed = JSON.parse(res.content[0].text);
+
+    expect(parsed.subscriptions).toEqual([
+      {
+        id: 'sub-1',
+        label: 'Netflix',
+        amount: 15.49,
+        currency: 'USD',
+        recurrence: 'MONTHLY',
+        nextExpectedDate: '2026-12-10T00:00:00.000Z',
+        categoryId: 'cat-1',
+      },
+    ]);
+
+    expect(prisma.subscription.findMany).toHaveBeenCalledWith({
+      where: { userId: 'admin-123', isActive: true },
+      orderBy: { nextDueDate: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        amount: true,
+        currency: true,
+        frequency: true,
+        customIntervalDays: true,
+        nextDueDate: true,
+        categoryId: true,
+      },
+    });
+  });
+
+  it('CUSTOM reporta su intervalo en la recurrencia (S6)', async () => {
+    (prisma.subscription.findMany as any).mockResolvedValue([
+      {
+        id: 'sub-2',
+        name: 'Quincenal',
+        amount: 40,
+        currency: 'PEN',
+        frequency: 'CUSTOM',
+        customIntervalDays: 15,
+        nextDueDate: new Date('2026-12-05T00:00:00.000Z'),
+        categoryId: null,
+      },
+    ]);
+
+    const parsed = JSON.parse(
+      (await tools.getRecurringPayments(admin)).content[0].text,
+    );
+    expect(parsed.subscriptions[0].recurrence).toBe('CUSTOM_15D');
+    expect(parsed.subscriptions[0].categoryId).toBeNull();
+  });
+
+  // The spec's seven fields carry no direction and no recurrence, so an
+  // INCOME-type preset is reported exactly like an expense one: a consumer
+  // cannot tell them apart. Reported to the parent as an S6 ambiguity instead
+  // of filtering or adding a field here.
+  it('las plantillas no tienen recurrencia: null y moneda de la cuenta (S6, L2, L3c)', async () => {
+    (prisma.transactionTemplate.findMany as any).mockResolvedValue([
+      {
+        id: 'tpl-1',
+        name: 'Alquiler',
+        defaultAmount: 1500,
+        categoryId: 'cat-9',
+        account: { currency: 'PEN' },
+      },
+      {
+        id: 'tpl-2',
+        name: 'RHE Datincorp',
+        defaultAmount: null,
+        categoryId: null,
+        account: { currency: 'USD' },
+      },
+    ]);
+
+    const parsed = JSON.parse(
+      (await tools.getRecurringPayments(admin)).content[0].text,
+    );
+
+    expect(parsed.templates).toEqual([
+      {
+        id: 'tpl-1',
+        label: 'Alquiler',
+        amount: 1500,
+        currency: 'PEN',
+        recurrence: null,
+        nextExpectedDate: null,
+        categoryId: 'cat-9',
+      },
+      {
+        id: 'tpl-2',
+        label: 'RHE Datincorp',
+        amount: null,
+        currency: 'USD',
+        recurrence: null,
+        nextExpectedDate: null,
+        categoryId: null,
+      },
+    ]);
+
+    expect(prisma.transactionTemplate.findMany).toHaveBeenCalledWith({
+      where: { userId: 'admin-123' },
+      orderBy: [
+        { lastUsedAt: { sort: 'desc', nulls: 'last' } },
+        { name: 'asc' },
+      ],
+      select: {
+        id: true,
+        name: true,
+        defaultAmount: true,
+        categoryId: true,
+        account: { select: { currency: true } },
+      },
+    });
+  });
+
+  it('count totaliza ambas fuentes y la herramienta es de solo lectura (S6, S9.5)', async () => {
+    (prisma.subscription.findMany as any).mockResolvedValue([
+      {
+        id: 'sub-1',
+        name: 'Netflix',
+        amount: 15.49,
+        currency: 'USD',
+        frequency: 'MONTHLY',
+        customIntervalDays: null,
+        nextDueDate: new Date('2026-12-10T00:00:00.000Z'),
+        categoryId: null,
+      },
+    ]);
+    (prisma.transactionTemplate.findMany as any).mockResolvedValue([
+      {
+        id: 'tpl-1',
+        name: 'Alquiler',
+        defaultAmount: 1500,
+        categoryId: null,
+        account: { currency: 'PEN' },
+      },
+    ]);
+
+    const parsed = JSON.parse(
+      (await tools.getRecurringPayments(admin)).content[0].text,
+    );
+    expect(parsed.count).toBe(2);
+
+    expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * S7 — `tique_get_net_worth_history`. Tique stores no balance snapshots (L2),
+ * so every month end is replayed backwards from each account's current
+ * balance, over the same UTC month keys `tique_get_cash_flow` uses. Nothing is
+ * read outside the token owner and nothing is written.
+ */
+describe('FinanceTools tique_get_net_worth_history (S7)', () => {
+  let tools: FinanceTools;
+  let prisma: PrismaService;
+
+  const admin: McpActor = { id: 'admin-123' };
+
+  const account = (
+    id: string,
+    name: string,
+    currency: string | null,
+    balance: number,
+  ) => ({ id, name, type: 'SAVINGS', currency, balance });
+
+  const movement = (
+    type: 'INCOME' | 'EXPENSE' | 'TRANSFER',
+    day: string,
+    amount: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    accountId: 'acc-pen',
+    destinationAccountId: null,
+    amount,
+    destinationAmount: null,
+    type,
+    date: new Date(`${day}T12:00:00.000Z`),
+    ...extra,
+  });
+
+  beforeEach(() => {
+    prisma = {
+      account: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn(),
+        update: vi.fn(),
+      },
+      transaction: {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
+      $transaction: vi.fn(),
+    } as unknown as PrismaService;
+
+    tools = new FinanceTools(
+      prisma,
+      undefined as unknown as ResolveTransactionExchangeRateUseCase,
+    );
+  });
+
+  it('deriva el saldo de fin de mes por cuenta y el patrimonio por moneda (S7)', async () => {
+    (prisma.account.findMany as any).mockResolvedValue([
+      account('acc-pen', 'BCP Soles', 'PEN', 1300),
+      account('acc-usd', 'Interbank USD', 'USD', 500),
+    ]);
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      // Antes de la ventana: ya está dentro del saldo actual y no mueve
+      // ningún cierre de la ventana.
+      movement('INCOME', '2026-05-10', 800),
+      movement('INCOME', '2026-11-16', 500),
+      movement('EXPENSE', '2026-12-02', 200),
+    ]);
+
+    const res = await tools.getNetWorthHistory(admin, {
+      from_month: '2026-11',
+      to_month: '2026-12',
+    });
+    const parsed = JSON.parse(res.content[0].text);
+
+    expect(parsed.from_month).toBe('2026-11');
+    expect(parsed.to_month).toBe('2026-12');
+    expect(parsed.balance_basis).toBe('derived_from_current_balance');
+    expect(parsed.month_count).toBe(2);
+    expect(parsed.account_count).toBe(2);
+    expect(parsed.months[0]).toEqual({
+      month: '2026-11',
+      accounts: [
+        {
+          accountId: 'acc-pen',
+          name: 'BCP Soles',
+          type: 'SAVINGS',
+          currency: 'PEN',
+          balance: 1500,
+        },
+        {
+          accountId: 'acc-usd',
+          name: 'Interbank USD',
+          type: 'SAVINGS',
+          currency: 'USD',
+          balance: 500,
+        },
+      ],
+      net_worth_by_currency: { PEN: 1500, USD: 500 },
+    });
+    // 1300 al cierre de diciembre: el saldo actual de la cuenta.
+    expect(parsed.months[1]).toEqual({
+      month: '2026-12',
+      accounts: [
+        {
+          accountId: 'acc-pen',
+          name: 'BCP Soles',
+          type: 'SAVINGS',
+          currency: 'PEN',
+          balance: 1300,
+        },
+        {
+          accountId: 'acc-usd',
+          name: 'Interbank USD',
+          type: 'SAVINGS',
+          currency: 'USD',
+          balance: 500,
+        },
+      ],
+      net_worth_by_currency: { PEN: 1300, USD: 500 },
+    });
+  });
+
+  it('una transferencia resta del origen y suma su monto destino (S7)', async () => {
+    (prisma.account.findMany as any).mockResolvedValue([
+      account('acc-pen', 'BCP Soles', 'PEN', 700),
+      account('acc-usd', 'Interbank USD', 'USD', 300),
+    ]);
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      movement('TRANSFER', '2026-12-05', 200, {
+        destinationAccountId: 'acc-usd',
+        destinationAmount: 55,
+      }),
+    ]);
+
+    const parsed = JSON.parse(
+      (
+        await tools.getNetWorthHistory(admin, {
+          from_month: '2026-11',
+          to_month: '2026-12',
+        })
+      ).content[0].text,
+    );
+
+    // Noviembre: la cuenta origen tenía 200 más y la destino 55 menos.
+    expect(parsed.months[0].net_worth_by_currency).toEqual({
+      PEN: 900,
+      USD: 245,
+    });
+    expect(parsed.months[1].net_worth_by_currency).toEqual({
+      PEN: 700,
+      USD: 300,
+    });
+  });
+
+  it('una fila con fecha futura también se descuenta al retroceder (S7)', async () => {
+    (prisma.account.findMany as any).mockResolvedValue([
+      account('acc-pen', 'BCP Soles', 'PEN', 2500),
+    ]);
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      movement('INCOME', '2027-01-15', 1000),
+    ]);
+
+    const parsed = JSON.parse(
+      (
+        await tools.getNetWorthHistory(admin, {
+          from_month: '2026-11',
+          to_month: '2026-12',
+        })
+      ).content[0].text,
+    );
+
+    expect(parsed.months[0].accounts[0].balance).toBe(1500);
+    expect(parsed.months[1].accounts[0].balance).toBe(1500);
+  });
+
+  it('sin cuentas responde meses vacíos sin patrimonio inventado (S7)', async () => {
+    const parsed = JSON.parse(
+      (
+        await tools.getNetWorthHistory(admin, {
+          from_month: '2026-11',
+          to_month: '2026-11',
+        })
+      ).content[0].text,
+    );
+
+    expect(parsed.month_count).toBe(1);
+    expect(parsed.account_count).toBe(0);
+    expect(parsed.months[0]).toEqual({
+      month: '2026-11',
+      accounts: [],
+      net_worth_by_currency: {},
+    });
+  });
+
+  it('una cuenta sin moneda se consolida en USD (S7, L3c)', async () => {
+    (prisma.account.findMany as any).mockResolvedValue([
+      account('acc-null', 'Efectivo', null, 100),
+    ]);
+
+    const parsed = JSON.parse(
+      (
+        await tools.getNetWorthHistory(admin, {
+          from_month: '2026-11',
+          to_month: '2026-11',
+        })
+      ).content[0].text,
+    );
+
+    expect(parsed.months[0].accounts[0].currency).toBe('USD');
+    expect(parsed.months[0].net_worth_by_currency).toEqual({ USD: 100 });
+  });
+
+  it('una tarjeta no aporta su límite disponible al patrimonio (S7)', async () => {
+    (prisma.account.findMany as any).mockResolvedValue([
+      account('acc-pen', 'BCP Soles', 'PEN', 15000),
+      // Saldo positivo de una tarjeta: límite disponible, no activo, igual
+      // que en `tique_get_net_worth_and_liquidity`.
+      {
+        id: 'acc-tc',
+        name: 'TC BBVA',
+        type: 'CREDIT_CARD',
+        currency: 'PEN',
+        balance: 8000,
+      },
+      // Saldo negativo: deuda, resta.
+      {
+        id: 'acc-tc-usd',
+        name: 'TC Interbank',
+        type: 'CREDIT_CARD',
+        currency: 'USD',
+        balance: -250,
+      },
+    ]);
+
+    const parsed = JSON.parse(
+      (
+        await tools.getNetWorthHistory(admin, {
+          from_month: '2026-11',
+          to_month: '2026-11',
+        })
+      ).content[0].text,
+    );
+
+    expect(parsed.months[0].net_worth_by_currency).toEqual({
+      PEN: 15000,
+      USD: -250,
+    });
+    // El saldo por cuenta se sigue reportando tal cual.
+    expect(parsed.months[0].accounts[1]).toEqual({
+      accountId: 'acc-tc',
+      name: 'TC BBVA',
+      type: 'CREDIT_CARD',
+      currency: 'PEN',
+      balance: 8000,
+    });
+  });
+
+  it('por defecto los últimos 6 meses, mes actual incluido (S7)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-20T15:00:00.000Z'));
+    try {
+      const res = await tools.getNetWorthHistory(admin, {});
+      const parsed = JSON.parse(res.content[0].text);
+
+      expect(parsed.from_month).toBe('2026-06');
+      expect(parsed.to_month).toBe('2026-11');
+      expect(parsed.months).toHaveLength(6);
+      expect(
+        (prisma.transaction.findMany as any).mock.calls[0][0].where.date,
+      ).toEqual({ gte: new Date(Date.UTC(2026, 5, 1)) });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lee solo las cuentas y movimientos del dueño del token, sin escribir (S7)', async () => {
+    await tools.getNetWorthHistory(admin, {
+      from_month: '2026-11',
+      to_month: '2026-11',
+    });
+
+    expect(prisma.account.findMany).toHaveBeenCalledWith({
+      where: { userId: 'admin-123' },
+      orderBy: { name: 'asc' },
+    });
+    expect(prisma.transaction.findMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'admin-123',
+        date: { gte: new Date(Date.UTC(2026, 10, 1)) },
+      },
+      select: {
+        accountId: true,
+        destinationAccountId: true,
+        amount: true,
+        destinationAmount: true,
+        type: true,
+        date: true,
+      },
+    });
+
+    expect(prisma.account.update).not.toHaveBeenCalled();
+    expect(prisma.transaction.create).not.toHaveBeenCalled();
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
+    expect(prisma.transaction.delete).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rechaza un mes mal formado y una ventana invertida sin leer datos (S7)', async () => {
+    await expect(
+      tools.getNetWorthHistory(admin, { from_month: '2026-13' }),
+    ).rejects.toThrow(/YYYY-MM/);
+    await expect(
+      tools.getNetWorthHistory(admin, {
+        from_month: '2026-11',
+        to_month: '2026-10',
+      }),
+    ).rejects.toThrow(/from_month/);
+
+    expect(prisma.account.findMany).not.toHaveBeenCalled();
+    expect(prisma.transaction.findMany).not.toHaveBeenCalled();
   });
 });

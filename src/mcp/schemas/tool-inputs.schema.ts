@@ -86,6 +86,74 @@ export const ListTransactionsSchema = {
     .describe('Máximo de filas a retornar (default 50, tope 200)'),
 };
 
+/**
+ * S5: the cash-flow window. Both months are optional and use the same
+ * `YYYY-MM` rule the other period inputs already enforce; the tool defaults the
+ * range (last 6 months) and refuses an inverted one.
+ */
+export const GetCashFlowSchema = {
+  from_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      "Primer mes de la ventana en formato YYYY-MM (opcional, por defecto 5 meses antes de 'to_month')",
+    ),
+  to_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      'Último mes de la ventana en formato YYYY-MM (opcional, por defecto el mes actual)',
+    ),
+};
+
+/**
+ * S7: same optional `YYYY-MM` window rule as S5; the history defaults to the
+ * last 6 months ending with the current one.
+ */
+export const GetNetWorthHistorySchema = {
+  from_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      "Primer mes de la ventana en formato YYYY-MM (opcional, por defecto 5 meses antes de 'to_month')",
+    ),
+  to_month: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      'Último mes de la ventana en formato YYYY-MM (opcional, por defecto el mes actual)',
+    ),
+};
+
+/** S8: the fiscal year whose filing calendar is requested. */
+export const GetTaxCalendarSchema = {
+  fiscal_year: z
+    .number()
+    .int()
+    .min(2000, 'El año fiscal debe ser 2000 o posterior')
+    .max(2100, 'El año fiscal no puede pasar de 2100')
+    .default(2026)
+    .describe(
+      'Año fiscal del calendario de vencimientos, entre 2000 y 2100 (ej. 2026)',
+    ),
+};
+
 export const CreateTransactionSchema = {
   account_id: z
     .string()

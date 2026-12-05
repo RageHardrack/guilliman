@@ -28,8 +28,8 @@ The Guilliman backend ships a native MCP server that exposes the Tique financial
 
 | Transport                    | How it is reached                                           | Tools                 | Acting user                                                         |
 | ---------------------------- | ----------------------------------------------------------- | --------------------- | ------------------------------------------------------------------- |
-| **Streamable HTTP** (remote) | `POST /api/v1/mcp` with `Authorization: Bearer <MCP token>` | The 6 read-only tools | The owner of the MCP token used in the request                      |
-| **stdio** (local)            | `bun run mcp:start`                                         | All 8 tools           | `MCP_USER_ID`, else `MCP_USER_EMAIL`, else the first active `ADMIN` |
+| **Streamable HTTP** (remote) | `POST /api/v1/mcp` with `Authorization: Bearer <MCP token>` | The 10 read-only tools | The owner of the MCP token used in the request                      |
+| **stdio** (local)            | `bun run mcp:start`                                         | All 12 tools          | `MCP_USER_ID`, else `MCP_USER_EMAIL`, else the first active `ADMIN` |
 
 ### Exposed Tools
 
@@ -39,8 +39,12 @@ The Guilliman backend ships a native MCP server that exposes the Tique financial
 4. `tique_get_net_worth_and_liquidity`: Multi-currency consolidation (USD, PEN, VES) of assets, liabilities, and cards.
 5. `tique_get_budget_audit`: 50/30/20 budget audit and detection of small recurring expenses.
 6. `tique_list_transactions`: Transaction rows for the token owner with optional `period` (YYYY-MM), case-insensitive `search_text` on the note, `type` filter, and `limit` (default 50, max 200). Each row carries the account `currency` and `amountPEN` (the L3f conversion: PEN as-is, USD × stored rate, null otherwise).
-7. `tique_create_transaction` (stdio only): Transaction entry with 3 UIT fiscal traceability. An `INCOME` on a USD account stores SUNAT's official buy (compra) rate of its date in `exchangeRate`, so `tique_list_transactions` reports its `amountPEN`.
-8. `tique_record_debt_payment` (stdio only): Payment against loans or cards with transactional consistency.
+7. `tique_get_cash_flow`: Monthly cash-flow report over an optional `from_month` / `to_month` window (YYYY-MM, default the last 6 months up to the current one). Per month it reports `income`, `expense`, `net`, `savingsRate` (`(income - expense) / income`, 4 decimals, `null` when the month has no income) and a `topCategories` expense breakdown (10 max), plus `fixedMonthlyCosts`: the active subscriptions normalized to a monthly amount (WEEKLY × 52/12, BIWEEKLY × 26/12, BIMONTHLY / 2, QUARTERLY / 3, SEMIANNUAL / 6, YEARLY / 12, CUSTOM by 30 / interval days). Money uses the same L5.2 rule as the budget audit: a USD row converts with its stored PEN rate, a VES row or a rate-less USD row stays raw.
+8. `tique_get_recurring_payments`: No input. Lists the rows behind the fixed-cost forecast — every active `Subscription` and every `TransactionTemplate` — as `id`, `label`, `amount`, `currency`, `recurrence`, `nextExpectedDate` and `categoryId`, grouped as `subscriptions` and `templates`. A subscription maps `frequency` → `recurrence` (`CUSTOM` reports its interval, e.g. `CUSTOM_15D`) and `nextDueDate` → `nextExpectedDate`; a template has no recurrence in the schema, so it reports `null` and takes its `currency` from its account.
+9. `tique_get_net_worth_history`: Month-end balance per account plus the consolidated net worth by currency over an optional `from_month` / `to_month` window (YYYY-MM, default the last 6 months, same rule as `tique_get_cash_flow`). Tique stores no opening balance and no snapshots, so each month end is **derived**: every account's current balance already contains all of its movements, and the tool walks backwards from it with the same balance semantics as the transaction repository (INCOME adds, EXPENSE subtracts, a TRANSFER subtracts its amount from the source and adds its `destinationAmount` to the destination). The response states `balance_basis: "derived_from_current_balance"`, so a derived figure is never mistaken for a stored snapshot. Two limits follow from the data: a reconciliation is visible because it records an INCOME/EXPENSE adjustment dated the day it was made, so it lands in that month, while an account's **initial balance** is not a transaction, so months before that account existed report its opening balance unchanged. Months are UTC keys, like the cash-flow window.
+10. `tique_get_tax_calendar`: The fiscal year of `fiscal_year` (default 2026) as the user's RUC digit sees it. Per month it reports the SUNAT `dueDate` with its `dueDateSource` (`SUNAT_TABLE` for a published digit table, `GENERIC_DAY_20` otherwise), whether the date has passed, the PEN-converted 4th-category income, the 8% `advanceTax`, the `compensatedCredit` carried from previous months, the `cashPaymentDue` and the `remainingTaxCredit` after that month, plus a `status` (`DECLARED` / `PENDING`). Tique stores no SUNAT declaration, so `status` reflects the only evidence it records: the month's RHE (`statusBasis: "RHE_RECORDED"`, S4's note-based rule). The whole year costs one transaction read plus the credit row.
+11. `tique_create_transaction` (stdio only): Transaction entry with 3 UIT fiscal traceability. An `INCOME` on a USD account stores SUNAT's official buy (compra) rate of its date in `exchangeRate`, so `tique_list_transactions` reports its `amountPEN`.
+12. `tique_record_debt_payment` (stdio only): Payment against loans or cards with transactional consistency.
 
 Remote access is **read-only**: the two write tools never appear in `tools/list` over HTTP, and calling them through that route changes nothing.
 
@@ -49,7 +53,7 @@ Remote access is **read-only**: the two write tools never appear in `tools/list`
 The tax math no longer assumes global constants. Each user carries:
 
 - **Initial tax credit** (`initial_tax_credits` table, unique per user and fiscal year): the carried-over balance a favor. Users without a row have no credit. The table is created on deploy by `prisma db push` (this repo keeps no migrations); seed the owner's known values with `bun prisma/seed.ts [email] [fiscalYear] [amount]` (defaults: first active ADMIN, 2026, S/ 2,800).
-- **RUC** (`User.taxRuc`): its last digit selects the SUNAT due-date row. Today only the digit-3 2026 calendar is loaded; any other digit — or no RUC — keeps the generic day-20 fallback until `tique_get_tax_calendar` makes the table digit-generic.
+- **RUC** (`User.taxRuc`): its last digit selects the SUNAT due-date row. The table lives in `src/tax/domain/sunat-due-dates.ts`, keyed by fiscal year and digit, and is digit-generic: only the verified 2026 digit-3 schedule is published today, and any other digit or year answers the generic day-20 fallback reported as `dueDateSource: "GENERIC_DAY_20"` instead of an invented SUNAT date. Adding a digit's published table is a data change only; both `tique_get_monthly_tax_checklist` and `tique_get_tax_calendar` read it from there.
 
 ### Security and Access Control
 
@@ -107,7 +111,7 @@ Hermes has no hot reload: restart it after changing either file. Its tools then 
 
 ### Local stdio (unchanged)
 
-`bun run mcp:start` serves all 8 tools, writes included, over stdio. The acting user resolves from `MCP_USER_ID`, then `MCP_USER_EMAIL`, then the first active `ADMIN`, and must be an active `ADMIN`. A local MCP client starts it directly:
+`bun run mcp:start` serves all 12 tools, writes included, over stdio. The acting user resolves from `MCP_USER_ID`, then `MCP_USER_EMAIL`, then the first active `ADMIN`, and must be an active `ADMIN`. A local MCP client starts it directly:
 
 ```json
 {
@@ -245,13 +249,13 @@ The response carries `Cache-Control: no-store` and never includes error details.
 
 An `INCOME` created on an account whose currency is USD is stored with SUNAT's official **buy** (`compra`) rate of the transaction date, in PEN per USD, in `Transaction.exchangeRate` (`amountPEN` is derived from it at read time, never stored). This is the rate SUNAT uses for income in foreign currency, so the tax math and `tique_list_transactions` see the real PEN value instead of the raw dollar amount.
 
-| Case | Result |
-| --- | --- |
-| `INCOME` on a USD account, no `exchangeRate` sent | SUNAT compra of the transaction date is stored |
-| `INCOME` on a USD account, `exchangeRate` sent | The sent value wins: a manual override is never overwritten |
-| Day SUNAT did not publish (weekend, holiday) | The previous published close, walking back at most 7 days |
-| `INCOME` on a VES or PEN account, or an `EXPENSE`/`TRANSFER` | Exactly as before: only the value the caller sent |
-| SUNAT unreachable | The transaction is still created with no rate and a warning is logged; nothing is retried or backfilled, so set the rate on that row by hand |
+| Case                                                         | Result                                                                                                                                       |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INCOME` on a USD account, no `exchangeRate` sent            | SUNAT compra of the transaction date is stored                                                                                               |
+| `INCOME` on a USD account, `exchangeRate` sent               | The sent value wins: a manual override is never overwritten                                                                                  |
+| Day SUNAT did not publish (weekend, holiday)                 | The previous published close, walking back at most 7 days                                                                                    |
+| `INCOME` on a VES or PEN account, or an `EXPENSE`/`TRANSFER` | Exactly as before: only the value the caller sent                                                                                            |
+| SUNAT unreachable                                            | The transaction is still created with no rate and a warning is logged; nothing is retried or backfilled, so set the rate on that row by hand |
 
 Both ingest paths share the rule: REST `POST /transactions` (which is what Tique calls, so the frontend needs no change) and the stdio `tique_create_transaction`. The rate lives in memory only as a per-day cache; there is no rate-history table and no schema change. Updating a transaction never re-fetches the rate — change `exchangeRate` explicitly if the date or amount changes.
 

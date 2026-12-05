@@ -716,6 +716,9 @@ describe('TaxService getTaxCalendar (S8)', () => {
   let service: TaxService;
   let prisma: PrismaService;
 
+  // Local wall-clock dates: these rows are bucketed by the server-local month
+  // range, so a UTC literal lands in a different local month at large offsets
+  // (2026-11-30T15:00Z is already December at UTC+9).
   const priorJanOctPen = {
     id: 'tx-prior',
     type: 'INCOME',
@@ -723,7 +726,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     exchangeRate: null,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     note: 'RHE Datincorp enero-octubre',
-    date: new Date('2026-10-15T15:00:00.000Z'),
+    date: new Date(2026, 9, 15, 10, 0),
     account: { currency: 'PEN' },
   };
   const rheNov16 = {
@@ -733,7 +736,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     exchangeRate: 3.398,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     note: 'RHE Datincorp 16-nov USD 600 @ 3.398 compra',
-    date: new Date('2026-11-16T15:00:00.000Z'),
+    date: new Date(2026, 10, 16, 10, 0),
     account: { currency: 'USD' },
   };
   const rheNov30 = {
@@ -743,7 +746,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     exchangeRate: 3.455,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     note: 'RHE Datincorp 30-nov USD 600 @ 3.455 compra',
-    date: new Date('2026-11-30T15:00:00.000Z'),
+    date: new Date(2026, 10, 30, 10, 0),
     account: { currency: 'USD' },
   };
 
@@ -904,9 +907,12 @@ describe('TaxService getTaxCalendar (S8)', () => {
 
   describe('dueDatePassed lee el día del servidor (S8)', () => {
     // The months come from the server-local `localMonthRange`, so "today" has
-    // to be read from the same calendar: a Lima evening on the due date is
-    // already the next UTC day. The clock is pinned so the specs do not start
-    // failing once the wall clock walks past 2031-01-20.
+    // to be read from the same calendar. The pinned instants are built from
+    // local wall-clock components, never from a UTC literal: the rule under
+    // test is server-local, so a `...Z` instant would mean a different local
+    // day depending on the process TZ and the spec would only hold in Lima.
+    // The clock is pinned so these specs do not start failing once the wall
+    // clock walks past 2031-01-20.
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['Date'] });
     });
@@ -916,7 +922,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     });
 
     it('dueDatePassed distingue vencimientos pasados y futuros (S8)', async () => {
-      vi.setSystemTime(new Date('2026-12-04T15:00:00.000Z'));
+      vi.setSystemTime(new Date(2026, 11, 4, 10, 0));
 
       const past = await service.getTaxCalendar('user-1', 2020);
       const future = await service.getTaxCalendar('user-1', 2030);
@@ -928,9 +934,10 @@ describe('TaxService getTaxCalendar (S8)', () => {
     });
 
     it('no marca pasado un vencimiento que en hora local todavía no llega (S8)', async () => {
-      // 2026-12-18 is the digit-3 due date of the 2026-11 period, and
-      // 2026-12-18 21:00 in Lima is already 2026-12-19 02:00 UTC.
-      vi.setSystemTime(new Date('2026-12-19T02:00:00.000Z'));
+      // 2026-12-18 is the digit-3 due date of the 2026-11 period. Local 21:00
+      // of that day is still the due date in Lima, although it is already the
+      // next UTC day (2026-12-19T02:00Z).
+      vi.setSystemTime(new Date(2026, 11, 18, 21, 0));
 
       const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
 
@@ -940,8 +947,10 @@ describe('TaxService getTaxCalendar (S8)', () => {
     });
 
     it('marca pasado el vencimiento desde el día local siguiente (S8)', async () => {
-      // 2026-12-19 10:00 in Lima: the local day after the 2026-12-18 one.
-      vi.setSystemTime(new Date('2026-12-19T15:00:00.000Z'));
+      // Local 00:30 of 2026-12-19: the local day after the due date. East of
+      // UTC the UTC day at that instant is still 2026-12-18, so a UTC
+      // comparison would call the filing pending.
+      vi.setSystemTime(new Date(2026, 11, 19, 0, 30));
 
       const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
 

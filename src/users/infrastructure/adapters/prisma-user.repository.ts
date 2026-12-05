@@ -19,6 +19,7 @@ export class PrismaUserRepository implements UserRepositoryPort {
       taxProfileEnabled: user.taxProfileEnabled,
       taxCountry: user.taxCountry,
       taxRuc: user.taxRuc,
+      timezone: user.timezone,
       updatedAt: user.updatedAt,
     };
 
@@ -65,9 +66,12 @@ export class PrismaUserRepository implements UserRepositoryPort {
       email: raw.email,
       password: raw.password,
       name: raw.name,
+      role: raw.role,
+      isActive: raw.isActive,
       taxProfileEnabled: raw.taxProfileEnabled,
       taxCountry: raw.taxCountry,
       taxRuc: raw.taxRuc,
+      timezone: raw.timezone,
       createdAt: raw.createdAt,
       updatedAt: raw.updatedAt,
     });

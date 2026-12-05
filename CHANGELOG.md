@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **users**: per-user IANA time zone, the value the finance surfaces will bucket days and months with (S1, S3). `User.timezone` is a nullable `String?` with no default, added by the `prisma db push` the container already runs at startup (the repo keeps no migrations); every existing row stays `null`, which keeps today's UTC behavior until the user sets one (L5.2). The pure validator `isIanaTimezone` (`src/users/domain/iana-timezone.ts`) accepts the ids `Intl.DateTimeFormat(undefined, { timeZone })` accepts and refuses an empty value, `UTC+5`-style offsets Intl rejects, a raw offset Intl would format with (`+05:00`, `-04:00`, `+0500`) because S1 asks for an IANA id and a fixed offset loses the DST rules a real zone carries, and anything longer than 64 characters. A named id that only looks like an offset (`Etc/GMT+5`) is a real IANA id and stays accepted, so every stored zone is one the calendar helpers can format with.
+- **users**: self-service `PATCH /api/v1/users/me`, body `{"timezone": "<IANA id>" | null}`. The owner always comes from the JWT: there is no `:userId` in the route and any other field in the body (a `userId`, for instance) is refused instead of ignored. `null` clears the zone, an invalid zone answers `400` before anything is read or written, and success returns the same profile body as `GET /auth/me`.
+- **auth**: `GET /api/v1/auth/me` returns `timezone` (`null` when unset) next to the existing profile fields. Register, login and `auth/me` now build their user payload through the single `toUserProfile` mapper, so the three routes cannot disagree about the shape.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added

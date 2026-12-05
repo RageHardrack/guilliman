@@ -234,6 +234,25 @@ The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans
 
 A `userId` in the query or body is still accepted for compatibility, but it is ignored.
 
+### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
+
+Each user keeps their own IANA time zone in `User.timezone` (`America/Lima`, `America/Caracas`, …), so finance days and months can follow the user instead of the server. The column is nullable with no default: `null` means "not set yet" and keeps the previous UTC behavior, and `prisma db push` at startup adds it (the repo keeps no migrations). The zone is read from PostgreSQL on every request, never from the JWT, so a 7-day token can never carry a stale zone.
+
+`GET /api/v1/auth/me` returns `timezone` next to the existing profile fields (`null` when unset).
+
+`PATCH /api/v1/users/me` changes it for the authenticated user only: the user always comes from the token, so there is no `:userId` in the route and any `userId` in the body is refused.
+
+| Body                                                       | Result                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `{"timezone": "America/Caracas"}`                          | `200`, the same profile body as `GET /auth/me` with the stored zone           |
+| `{"timezone": null}`                                       | `200`, the zone is cleared and the user returns to the previous UTC behavior  |
+| `{"timezone": "UTC+5"}`, `""`, an unknown id, or > 64 chars | `400`, the invalid zone message, and the stored zone is unchanged             |
+| `{"timezone": "+05:00"}`, `"-04:00"`, `"+0500"`             | `400`: a raw offset is not an IANA id; the stored zone is unchanged           |
+| `{}`, or any field other than `timezone` (`userId`, `email`, …) | `400`, nothing is written                                                |
+| No token, or a token whose user no longer exists            | `401`                                                                        |
+
+Accepted values are the ids `Intl.DateTimeFormat` accepts, minus a raw UTC offset: `+05:00`, `-04:00` and `+0500` are refused because S1 asks for an IANA id and a fixed offset loses the DST rules a real zone carries. A named id that only looks like an offset (`Etc/GMT+5`) is a real IANA id and is accepted, so every stored zone can be handed to the backend calendar helpers without a second check.
+
 ### Health Check (`/api/v1/health`)
 
 Public endpoint for uptime monitors (Uptime Kuma on the monitoring VPS). It runs `SELECT 1` against PostgreSQL and counts a probe slower than 2 seconds as down, so a monitor never hangs.

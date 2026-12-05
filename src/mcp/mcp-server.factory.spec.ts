@@ -45,6 +45,9 @@ describe('McpServerFactory', () => {
       simulateTaxScenario: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"taxableIncomeDifference":1000}' }],
       }),
+      getTaxCalendar: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"rucLastDigit":3}' }],
+      }),
     } as unknown as FiscalTools;
 
     financeTools = {
@@ -56,6 +59,15 @@ describe('McpServerFactory', () => {
       }),
       listTransactions: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"count":0,"transactions":[]}' }],
+      }),
+      getCashFlow: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"months":[]}' }],
+      }),
+      getRecurringPayments: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"count":0}' }],
+      }),
+      getNetWorthHistory: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"months":[]}' }],
       }),
       createTransaction: vi.fn(),
       recordDebtPayment: vi.fn(),
@@ -77,24 +89,138 @@ describe('McpServerFactory', () => {
     return client;
   }
 
-  it('registra exactamente las 6 herramientas de lectura', async () => {
+  it('registra exactamente las 10 herramientas de lectura', async () => {
     const client = await connect('read-only');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_READ_ONLY_TOOL_NAMES].sort(),
     );
-    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(6);
+    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(10);
   });
 
-  it('registra las 8 herramientas para stdio', async () => {
+  it('registra las 12 herramientas para stdio', async () => {
     const client = await connect('stdio');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(8);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(12);
+  });
+
+  it('expone las dos herramientas Phase D sobre el protocolo real (S5, S6)', async () => {
+    const client = await connect('read-only');
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toContain('tique_get_cash_flow');
+    expect(names).toContain('tique_get_recurring_payments');
+
+    const cashFlow = await client.callTool({
+      name: 'tique_get_cash_flow',
+      arguments: { from_month: '2026-06', to_month: '2026-11' },
+    });
+    expect(cashFlow.isError).not.toBe(true);
+    expect(financeTools.getCashFlow).toHaveBeenCalledWith(OWNER, {
+      from_month: '2026-06',
+      to_month: '2026-11',
+    });
+
+    // S6: la herramienta no recibe argumentos.
+    const recurring = await client.callTool({
+      name: 'tique_get_recurring_payments',
+      arguments: {},
+    });
+    expect(recurring.isError).not.toBe(true);
+    expect(financeTools.getRecurringPayments).toHaveBeenCalledWith(OWNER);
+
+    // Un `tools/call` sin `arguments` debe responder igual: por eso la
+    // herramienta se registra sin esquema en lugar de uno vacío.
+    const bare = await client.callTool({
+      name: 'tique_get_recurring_payments',
+    });
+    expect(bare.isError).not.toBe(true);
+    expect(financeTools.getRecurringPayments).toHaveBeenCalledTimes(2);
+  });
+
+  it('expone las dos herramientas Phase D de lectura sobre el protocolo real (S7, S8)', async () => {
+    const client = await connect('read-only');
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toContain('tique_get_net_worth_history');
+    expect(names).toContain('tique_get_tax_calendar');
+
+    const history = await client.callTool({
+      name: 'tique_get_net_worth_history',
+      arguments: { from_month: '2026-06', to_month: '2026-11' },
+    });
+    expect(history.isError).not.toBe(true);
+    expect(financeTools.getNetWorthHistory).toHaveBeenCalledWith(OWNER, {
+      from_month: '2026-06',
+      to_month: '2026-11',
+    });
+
+    const calendar = await client.callTool({
+      name: 'tique_get_tax_calendar',
+      arguments: { fiscal_year: 2026 },
+    });
+    expect(calendar.isError).not.toBe(true);
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2026,
+    });
+  });
+
+  it('rechaza un año fiscal fuera de rango antes de llegar a la herramienta (S8)', async () => {
+    const client = await connect('read-only');
+
+    // A negative or absurd year used to build a bogus 1900 calendar.
+    for (const fiscal_year of [-5, 1900, 1999, 2101]) {
+      const attempt = await client.callTool({
+        name: 'tique_get_tax_calendar',
+        arguments: { fiscal_year },
+      });
+      expect(attempt.isError).toBe(true);
+    }
+
+    expect(fiscalTools.getTaxCalendar).not.toHaveBeenCalled();
+
+    // 2000 y 2100 son los bordes aceptados, ambos inclusive.
+    for (const fiscal_year of [2000, 2100]) {
+      const accepted = await client.callTool({
+        name: 'tique_get_tax_calendar',
+        arguments: { fiscal_year },
+      });
+      expect(accepted.isError).not.toBe(true);
+    }
+
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2000,
+    });
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2100,
+    });
+
+    // Sin año, el esquema conserva el 2026 por defecto.
+    const byDefault = await client.callTool({
+      name: 'tique_get_tax_calendar',
+      arguments: {},
+    });
+    expect(byDefault.isError).not.toBe(true);
+    expect(fiscalTools.getTaxCalendar).toHaveBeenCalledWith(OWNER, {
+      fiscal_year: 2026,
+    });
+  });
+
+  it('rechaza un mes fuera de rango antes de llegar a la herramienta (S5)', async () => {
+    const client = await connect('read-only');
+
+    const attempt = await client.callTool({
+      name: 'tique_get_cash_flow',
+      arguments: { from_month: '2026-13' },
+    });
+
+    expect(attempt.isError).toBe(true);
+    expect(financeTools.getCashFlow).not.toHaveBeenCalled();
   });
 
   it('ejecuta las herramientas de lectura como el usuario del servidor', async () => {

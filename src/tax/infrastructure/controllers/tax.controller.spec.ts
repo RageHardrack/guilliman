@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
-import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
 import { TaxService } from '../../tax.service';
 import { TaxController } from './tax.controller';
@@ -119,15 +119,6 @@ describe('TaxController', () => {
       );
     });
 
-    it('getProjection without year defaults to the current fiscal year', async () => {
-      await controller.getProjection({ userId: 'user-1' }, 'user-1');
-
-      expect(taxService.calculateProjection).toHaveBeenCalledWith(
-        'user-1',
-        new Date().getFullYear(),
-      );
-    });
-
     it('getDeductibles parses the year query and forwards it', async () => {
       await controller.getDeductibles({ userId: 'user-1' }, 'user-1', '2026');
 
@@ -136,13 +127,84 @@ describe('TaxController', () => {
         2026,
       );
     });
+  });
 
-    it('getDeductibles without year defaults to the current fiscal year', async () => {
+  /**
+   * S2 — the fiscal year by default is the one the fixed Lima calendar is
+   * living, not the one the server clock (UTC in production) reports. The
+   * clock is pinned so these specs never depend on the day they run.
+   */
+  describe('S2 — el año fiscal por defecto es el de Lima', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('a mitad de año el año por defecto también es el de Lima', async () => {
+      vi.setSystemTime(new Date('2026-06-15T15:00:00.000Z'));
+
+      await controller.getProjection({ userId: 'user-1' }, 'user-1');
       await controller.getDeductibles({ userId: 'user-1' }, 'user-1');
 
+      expect(taxService.calculateProjection).toHaveBeenCalledWith(
+        'user-1',
+        2026,
+      );
       expect(taxService.getDeductibleItems).toHaveBeenCalledWith(
         'user-1',
-        new Date().getFullYear(),
+        2026,
+      );
+    });
+
+    it('a las 22:00 de Lima del 31 de diciembre de 2026 el año por defecto sigue siendo 2026', async () => {
+      // 2027-01-01T03:00Z is already 2027 in UTC and 2026 in Lima.
+      vi.setSystemTime(new Date('2027-01-01T03:00:00.000Z'));
+
+      await controller.getProjection({ userId: 'user-1' }, 'user-1');
+      await controller.getDeductibles({ userId: 'user-1' }, 'user-1');
+
+      expect(taxService.calculateProjection).toHaveBeenCalledWith(
+        'user-1',
+        2026,
+      );
+      expect(taxService.getDeductibleItems).toHaveBeenCalledWith(
+        'user-1',
+        2026,
+      );
+    });
+
+    it('pasada la medianoche de Lima del 1 de enero el año por defecto es el nuevo', async () => {
+      vi.setSystemTime(new Date('2027-01-01T05:30:00.000Z'));
+
+      await controller.getProjection({ userId: 'user-1' }, 'user-1');
+      await controller.getDeductibles({ userId: 'user-1' }, 'user-1');
+
+      expect(taxService.calculateProjection).toHaveBeenCalledWith(
+        'user-1',
+        2027,
+      );
+      expect(taxService.getDeductibleItems).toHaveBeenCalledWith(
+        'user-1',
+        2027,
+      );
+    });
+
+    it('PRESERVE — un año explícito sigue ganando sobre el reloj', async () => {
+      vi.setSystemTime(new Date('2027-01-01T03:00:00.000Z'));
+
+      await controller.getProjection({ userId: 'user-1' }, 'user-1', '2025');
+      await controller.getDeductibles({ userId: 'user-1' }, 'user-1', '2024');
+
+      expect(taxService.calculateProjection).toHaveBeenCalledWith(
+        'user-1',
+        2025,
+      );
+      expect(taxService.getDeductibleItems).toHaveBeenCalledWith(
+        'user-1',
+        2024,
       );
     });
   });

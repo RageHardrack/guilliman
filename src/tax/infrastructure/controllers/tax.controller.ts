@@ -19,6 +19,20 @@ import { TaxService } from '../../tax.service';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CurrentUser } from '../../../auth/current-user.decorator';
 import { UpdateTaxProfileDto } from '../dtos/update-tax-profile.dto';
+import {
+  LIMA_TIME_ZONE,
+  zonedDateKey,
+} from '../../../common/domain/zoned-calendar';
+
+/**
+ * S2: the fiscal year a request without `year` means is the one the fixed Lima
+ * calendar is living, not the one the server clock reports: the server runs in
+ * UTC, where the first five hours of January 1st are still December 31st in
+ * Peru.
+ */
+function currentFiscalYear(): number {
+  return Number(zonedDateKey(new Date(), LIMA_TIME_ZONE).slice(0, 4));
+}
 
 @ApiTags('Tax (Impuestos & SUNAT)')
 @ApiBearerAuth()
@@ -64,7 +78,7 @@ export class TaxController {
     @Query('year') year?: string,
   ) {
     this.assertRouteUser(user, userId);
-    const fiscalYear = year ? parseInt(year, 10) : new Date().getFullYear();
+    const fiscalYear = year ? parseInt(year, 10) : currentFiscalYear();
     return this.taxService.calculateProjection(userId, fiscalYear);
   }
 
@@ -79,7 +93,7 @@ export class TaxController {
     @Query('year') year?: string,
   ) {
     this.assertRouteUser(user, userId);
-    const fiscalYear = year ? parseInt(year, 10) : new Date().getFullYear();
+    const fiscalYear = year ? parseInt(year, 10) : currentFiscalYear();
     return this.taxService.getDeductibleItems(userId, fiscalYear);
   }
 

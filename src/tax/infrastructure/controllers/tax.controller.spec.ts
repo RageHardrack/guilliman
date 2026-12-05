@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
@@ -207,5 +207,73 @@ describe('TaxController', () => {
         2024,
       );
     });
+  });
+
+  /**
+   * S8 — the explicit `year` is bounded exactly like the MCP `fiscal_year`
+   * schema: 2000-2100 inclusive. Without the bound the value went straight to
+   * `limaFiscalYearRange`, so a negative or absurd year threw a `RangeError`
+   * and answered 500 instead of refusing the input.
+   */
+  describe('S8 — el año explícito se acota antes de llamar al servicio', () => {
+    const routes: Array<{
+      name: string;
+      call: (year?: string) => Promise<unknown>;
+      serviceMethod: () => ReturnType<typeof vi.fn>;
+    }> = [
+      {
+        name: 'GET /tax/projection/:userId',
+        call: (year) =>
+          controller.getProjection({ userId: 'user-1' }, 'user-1', year),
+        serviceMethod: () => taxService.calculateProjection,
+      },
+      {
+        name: 'GET /tax/deductibles/:userId',
+        call: (year) =>
+          controller.getDeductibles({ userId: 'user-1' }, 'user-1', year),
+        serviceMethod: () => taxService.getDeductibleItems,
+      },
+    ];
+
+    for (const route of routes) {
+      for (const year of ['-5', '1999', '2101', 'abc']) {
+        it(`${route.name} responde 400 para year=${year} y no llama al servicio`, async () => {
+          const failure: unknown = await route
+            .call(year)
+            .catch((error) => error);
+
+          expect(failure).toBeInstanceOf(BadRequestException);
+          expect((failure as BadRequestException).getStatus()).toBe(400);
+          expect((failure as BadRequestException).message).toBe(
+            `Año inválido "${year}": usa un número entero entre 2000 y 2100.`,
+          );
+          expect(route.serviceMethod()).not.toHaveBeenCalled();
+        });
+      }
+
+      for (const year of ['2000', '2100']) {
+        it(`${route.name} acepta el borde year=${year}`, async () => {
+          await route.call(year);
+
+          expect(route.serviceMethod()).toHaveBeenCalledWith(
+            'user-1',
+            Number(year),
+          );
+        });
+      }
+
+      it(`${route.name} sin year sigue usando el año de Lima`, async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+          vi.setSystemTime(new Date('2027-01-01T03:00:00.000Z'));
+
+          await route.call();
+
+          expect(route.serviceMethod()).toHaveBeenCalledWith('user-1', 2026);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    }
   });
 });

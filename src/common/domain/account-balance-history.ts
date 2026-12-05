@@ -9,10 +9,11 @@
  * EXPENSE subtracts, and a TRANSFER subtracts from its source while adding its
  * destination amount (the raw amount when the row has none).
  *
- * The month keys are UTC, the same calendar `month-window` builds the window
- * in, so a movement can never fall outside the range that selected it.
+ * The month keys come from the zone the caller built its window in (S1): the
+ * same calendar `zoned-calendar` uses for the range, so a movement can never
+ * fall outside the range that selected it (L5.4).
  */
-import { monthKeyOf } from './month-window';
+import { zonedMonthKey } from './zoned-calendar';
 
 /** An account as the report reads it: current balance and reported currency. */
 export interface BalanceAccount {
@@ -117,12 +118,14 @@ interface AccountRunning {
  *
  * @param months the `YYYY-MM` keys of the window, contiguous and ascending
  * @param endExclusive first instant after the last month of the window
+ * @param timeZone the IANA zone `months` are keyed in: the caller's window zone
  */
 export function deriveMonthEndNetWorth(
   accounts: readonly BalanceAccount[],
   movements: readonly BalanceMovement[],
   months: readonly string[],
   endExclusive: Date,
+  timeZone: string,
 ): MonthEndNetWorth[] {
   const running = new Map<string, AccountRunning>();
   for (const account of accounts) {
@@ -145,7 +148,7 @@ export function deriveMonthEndNetWorth(
         continue;
       }
 
-      const month = monthKeyOf(movement.date);
+      const month = zonedMonthKey(movement.date, timeZone);
       const current = accountRunning.inMonth.get(month);
       // A movement before the window is already inside the current balance.
       if (current === undefined) {

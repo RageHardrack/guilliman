@@ -18,9 +18,12 @@ import {
 } from '../../common/domain/recurring';
 import { deriveMonthEndNetWorth } from '../../common/domain/account-balance-history';
 import {
-  monthKeyOf,
-  resolveMonthWindow,
-} from '../../common/domain/month-window';
+  resolveUserTimeZone,
+  zonedMonthKey,
+  zonedMonthRange,
+  zonedMonthWindow,
+  type ZonedMonthRange,
+} from '../../common/domain/zoned-calendar';
 import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 /** S2: the row cap of `tique_list_transactions` matches its schema. */
@@ -44,6 +47,34 @@ export class FinanceTools {
     private readonly prisma: PrismaService,
     private readonly resolveExchangeRate: ResolveTransactionExchangeRateUseCase,
   ) {}
+
+  /**
+   * S1/L5.1: the IANA zone every finance day and month boundary of this call
+   * reads with, taken from the acting user's own row on each call — never from
+   * the seven-day token, which would go stale. A user who has not stored one
+   * yet keeps today's UTC calendar (L5.2).
+   */
+  private async userTimeZone(userId: string): Promise<string> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { timezone: true },
+    });
+    return resolveUserTimeZone(user?.timezone ?? null);
+  }
+
+  /**
+   * The read range of a `YYYY-MM` period in the zone the caller reads with,
+   * refused with the same message the cash-flow window already answers: the
+   * tool schema rejects a malformed key first, this covers direct callers and
+   * avoids handing an `Invalid Date` to the database filter.
+   */
+  private periodRange(monthKey: string, timeZone: string): ZonedMonthRange {
+    try {
+      return zonedMonthRange(monthKey, timeZone);
+    } catch (error) {
+      throw new BadRequestException((error as Error).message);
+    }
+  }
 
   async getNetWorthAndLiquidity(
     adminUser: McpActor,
@@ -176,17 +207,14 @@ export class FinanceTools {
   }
 
   async getBudgetAudit(adminUser: McpActor, args: { period: string }) {
-    const [yearStr, monthStr] = args.period.split('-');
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10);
-
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 0, 23, 59, 59);
+    // S1: the audited month is the user's own calendar month (L5.3).
+    const timeZone = await this.userTimeZone(adminUser.id);
+    const range = this.periodRange(args.period, timeZone);
 
     const transactions = await this.prisma.transaction.findMany({
       where: {
         userId: adminUser.id,
-        date: { gte: startDate, lte: endDate },
+        date: { gte: range.start, lt: range.endExclusive },
       },
       include: {
         category: true,
@@ -306,13 +334,10 @@ export class FinanceTools {
     const where: Record<string, unknown> = { userId: adminUser.id };
 
     if (args.period) {
-      const [yearStr, monthStr] = args.period.split('-');
-      const year = parseInt(yearStr, 10);
-      const month = parseInt(monthStr, 10);
-      where.date = {
-        gte: new Date(year, month - 1, 1),
-        lte: new Date(year, month, 0, 23, 59, 59),
-      };
+      // S1: the period is the month of the acting user's own zone (L5.3).
+      const timeZone = await this.userTimeZone(adminUser.id);
+      const range = this.periodRange(args.period, timeZone);
+      where.date = { gte: range.start, lt: range.endExclusive };
     }
 
     if (args.type) {
@@ -381,8 +406,9 @@ export class FinanceTools {
    * S5: weekly/monthly financial health over a `YYYY-MM` window. One windowed
    * query carries every row the math needs, so a 6-month report is 2 reads
    * (transactions and active subscriptions) instead of one per transaction.
-   * Months bucket in the same UTC calendar the window is built in, so a row can
-   * never fall outside the range that selected it.
+   * The window and the month buckets both follow the acting user's own zone
+   * (S1, L5.4), so a row can never fall outside the range that selected it
+   * while Hermes and the app keep seeing the same months (S4).
    *
    * Money basis is the shared L5.2 rule (`penOrRawAmount`), exactly as the
    * release-1 budget audit reads it: a USD row with a stored PEN-per-USD rate
@@ -394,9 +420,12 @@ export class FinanceTools {
     adminUser: McpActor,
     args: { from_month?: string; to_month?: string },
   ) {
-    const resolved = resolveMonthWindow(
+    const timeZone = await this.userTimeZone(adminUser.id);
+
+    const resolved = zonedMonthWindow(
       { fromMonth: args.from_month, toMonth: args.to_month },
       new Date(),
+      timeZone,
     );
 
     if ('error' in resolved) {
@@ -440,7 +469,8 @@ export class FinanceTools {
     }
 
     for (const tx of transactions) {
-      const bucket = buckets.get(monthKeyOf(tx.date));
+      // The same zone built the window above: no row goes unreported (L5.4).
+      const bucket = buckets.get(zonedMonthKey(tx.date, timeZone));
       // Outside the month list (a window edge) means it is not reported.
       if (!bucket) {
         continue;
@@ -607,16 +637,19 @@ export class FinanceTools {
    * movements, and the pure rule in `account-balance-history` walks backwards
    * from it with the repository's exact balance semantics. One account read and
    * one movement read answer the whole window, whatever its length. Months use
-   * the UTC keys of the window. Nothing is written and nothing outside the
-   * token owner is read.
+   * the acting user's zone keys, the same calendar the window is built in
+   * (S1, L5.4). Nothing is written and nothing outside the token owner is read.
    */
   async getNetWorthHistory(
     adminUser: McpActor,
     args: { from_month?: string; to_month?: string },
   ) {
-    const resolved = resolveMonthWindow(
+    const timeZone = await this.userTimeZone(adminUser.id);
+
+    const resolved = zonedMonthWindow(
       { fromMonth: args.from_month, toMonth: args.to_month },
       new Date(),
+      timeZone,
     );
 
     if ('error' in resolved) {
@@ -653,6 +686,7 @@ export class FinanceTools {
       movements,
       window.months,
       window.endExclusive,
+      timeZone,
     );
 
     return {

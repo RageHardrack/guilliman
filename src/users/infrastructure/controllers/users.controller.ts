@@ -1,15 +1,15 @@
+import { Body, Controller, Patch, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { Body, Controller, Patch, UseGuards } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
+import { UsersService } from '../../application/users.service';
 import { CurrentUser } from '../../../auth/current-user.decorator';
 import { UpdateMyProfileDto } from '../dtos/update-my-profile.dto';
-import { UsersService } from '../../application/users.service';
 
 interface AuthenticatedUser {
   userId: string;

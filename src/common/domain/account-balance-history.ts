@@ -183,8 +183,7 @@ export function deriveMonthEndNetWorth(
 
     const totals: Record<string, number> = {};
     for (const row of accountRows) {
-      totals[row.currency] =
-        (totals[row.currency] ?? 0) + netWorthAmount(row);
+      totals[row.currency] = (totals[row.currency] ?? 0) + netWorthAmount(row);
     }
 
     const netWorthByCurrency: Record<string, number> = {};

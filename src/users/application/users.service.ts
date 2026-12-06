@@ -5,8 +5,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
-import { isIanaTimezone } from '../domain/iana-timezone';
 import { toUserProfile } from '../domain/user-profile';
+import { isIanaTimezone } from '../domain/iana-timezone';
 import type { UserProfile } from '../domain/user-profile';
 import { USER_REPOSITORY_PORT } from './ports/user.repository.port';
 import type { UserRepositoryPort } from './ports/user.repository.port';

@@ -8,6 +8,7 @@ import { TaxCategory, TaxDeductionType } from '@prisma/client';
 
 import type { McpActor } from '../mcp-actor';
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
+import { deriveMonthEndNetWorth } from '../../common/domain/account-balance-history';
 import {
   penOrRawAmount,
   toPenAmount,
@@ -16,7 +17,7 @@ import {
   recurrenceLabel,
   sumMonthlyCosts,
 } from '../../common/domain/recurring';
-import { deriveMonthEndNetWorth } from '../../common/domain/account-balance-history';
+import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 import {
   resolveUserTimeZone,
   zonedMonthKey,
@@ -24,7 +25,6 @@ import {
   zonedMonthWindow,
   type ZonedMonthRange,
 } from '../../common/domain/zoned-calendar';
-import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 /** S2: the row cap of `tique_list_transactions` matches its schema. */
 const LIST_TRANSACTIONS_DEFAULT_LIMIT = 50;

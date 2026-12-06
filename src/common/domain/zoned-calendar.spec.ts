@@ -64,32 +64,32 @@ describe('zonedDateKey / zonedMonthKey (S1)', () => {
 
   it('moves the day key exactly at the zone midnight, not at the UTC one', () => {
     // Lima is UTC-5: 05:00Z is local midnight.
-    expect(zonedDateKey(new Date('2026-11-01T04:59:59.999Z'), LIMA_TIME_ZONE)).toBe(
-      '2026-10-31',
-    );
-    expect(zonedDateKey(new Date('2026-11-01T05:00:00.000Z'), LIMA_TIME_ZONE)).toBe(
-      '2026-11-01',
-    );
+    expect(
+      zonedDateKey(new Date('2026-11-01T04:59:59.999Z'), LIMA_TIME_ZONE),
+    ).toBe('2026-10-31');
+    expect(
+      zonedDateKey(new Date('2026-11-01T05:00:00.000Z'), LIMA_TIME_ZONE),
+    ).toBe('2026-11-01');
 
     // Caracas is UTC-4.
-    expect(zonedDateKey(new Date('2026-11-01T03:59:59.999Z'), 'America/Caracas')).toBe(
-      '2026-10-31',
-    );
-    expect(zonedDateKey(new Date('2026-11-01T04:00:00.000Z'), 'America/Caracas')).toBe(
-      '2026-11-01',
-    );
+    expect(
+      zonedDateKey(new Date('2026-11-01T03:59:59.999Z'), 'America/Caracas'),
+    ).toBe('2026-10-31');
+    expect(
+      zonedDateKey(new Date('2026-11-01T04:00:00.000Z'), 'America/Caracas'),
+    ).toBe('2026-11-01');
   });
 
   it('reads a zone east of UTC as the next day', () => {
-    expect(zonedDateKey(new Date('2026-10-31T14:30:00.000Z'), 'Asia/Tokyo')).toBe(
-      '2026-10-31',
-    );
-    expect(zonedDateKey(new Date('2026-10-31T15:00:00.000Z'), 'Asia/Tokyo')).toBe(
-      '2026-11-01',
-    );
-    expect(zonedMonthKey(new Date('2026-10-31T15:00:00.000Z'), 'Asia/Tokyo')).toBe(
-      '2026-11',
-    );
+    expect(
+      zonedDateKey(new Date('2026-10-31T14:30:00.000Z'), 'Asia/Tokyo'),
+    ).toBe('2026-10-31');
+    expect(
+      zonedDateKey(new Date('2026-10-31T15:00:00.000Z'), 'Asia/Tokyo'),
+    ).toBe('2026-11-01');
+    expect(
+      zonedMonthKey(new Date('2026-10-31T15:00:00.000Z'), 'Asia/Tokyo'),
+    ).toBe('2026-11');
   });
 });
 
@@ -100,9 +100,9 @@ describe('zonedMonthRange (S1, S2)', () => {
     expect(range.start.toISOString()).toBe('2026-11-01T05:00:00.000Z');
     expect(range.endExclusive.toISOString()).toBe('2026-12-01T05:00:00.000Z');
     expect(zonedDateKey(range.start, LIMA_TIME_ZONE)).toBe('2026-11-01');
-    expect(zonedDateKey(new Date(range.start.getTime() - 1), LIMA_TIME_ZONE)).toBe(
-      '2026-10-31',
-    );
+    expect(
+      zonedDateKey(new Date(range.start.getTime() - 1), LIMA_TIME_ZONE),
+    ).toBe('2026-10-31');
     expect(
       zonedDateKey(new Date(range.endExclusive.getTime() - 1), LIMA_TIME_ZONE),
     ).toBe('2026-11-30');
@@ -131,7 +131,10 @@ describe('zonedMonthRange (S1, S2)', () => {
     expect(range.endExclusive.toISOString()).toBe('2026-12-01T05:00:00.000Z');
     expect(zonedDateKey(range.start, 'America/New_York')).toBe('2026-11-01');
     expect(
-      zonedDateKey(new Date(range.endExclusive.getTime() - 1), 'America/New_York'),
+      zonedDateKey(
+        new Date(range.endExclusive.getTime() - 1),
+        'America/New_York',
+      ),
     ).toBe('2026-11-30');
   });
 
@@ -158,7 +161,9 @@ describe('zonedMonthRange (S1, S2)', () => {
   });
 
   it('refuses a malformed month key instead of returning an invalid date', () => {
-    expect(() => zonedMonthRange('2026-13', LIMA_TIME_ZONE)).toThrow(RangeError);
+    expect(() => zonedMonthRange('2026-13', LIMA_TIME_ZONE)).toThrow(
+      RangeError,
+    );
     expect(() => zonedMonthRange('2026-13', LIMA_TIME_ZONE)).toThrow(
       'Periodo inválido "2026-13": usa el formato YYYY-MM.',
     );

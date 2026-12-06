@@ -811,7 +811,9 @@ describe('TaxService getTaxCalendar (S8)', () => {
   });
 
   it('es digit-generic: otro dígito o sin RUC usan el día 20 genérico (S8)', async () => {
-    (prisma.user.findUnique as any).mockResolvedValue({ taxRuc: '10456789014' });
+    (prisma.user.findUnique as any).mockResolvedValue({
+      taxRuc: '10456789014',
+    });
     const foreignDigit = await service.getTaxCalendar('user-1', 2026);
 
     expect(foreignDigit.rucLastDigit).toBe(4);
@@ -872,9 +874,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
     const november = calendar.months[10];
 
-    expect(november.fourthCategoryIncome).toBe(
-      checklist.totalMonthly4thIncome,
-    );
+    expect(november.fourthCategoryIncome).toBe(checklist.totalMonthly4thIncome);
     expect(november.advanceTax).toBe(checklist.calculatedMonthlyAdvanceTax);
     expect(november.compensatedCredit).toBe(
       checklist.prepaymentsCompensatedYtd,
@@ -937,7 +937,8 @@ describe('TaxService getTaxCalendar (S8)', () => {
       // Lima is still the due date, although the UTC day is already the 19th.
       vi.setSystemTime(new Date('2026-12-19T04:30:00.000Z'));
 
-      const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
+      const november = (await service.getTaxCalendar('user-1', 2026))
+        .months[10];
 
       expect(november.period).toBe('2026-11');
       expect(november.dueDate).toBe('2026-12-18');
@@ -950,7 +951,8 @@ describe('TaxService getTaxCalendar (S8)', () => {
       // would call the filing pending forever.
       vi.setSystemTime(new Date('2026-12-19T05:30:00.000Z'));
 
-      const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
+      const november = (await service.getTaxCalendar('user-1', 2026))
+        .months[10];
 
       expect(november.dueDate).toBe('2026-12-18');
       expect(november.dueDatePassed).toBe(true);
@@ -1035,10 +1037,7 @@ describe('TaxService S2/S5 — el calendario SUNAT es el de Lima', () => {
   const limaMonthStart = (monthKey: string): Date =>
     new Date(`${monthKey}-01T05:00:00.000Z`);
 
-  const fourthCategoryIncome = (
-    amount: number,
-    isoInstant: string,
-  ): TxRow => ({
+  const fourthCategoryIncome = (amount: number, isoInstant: string): TxRow => ({
     id: `tx-${isoInstant}`,
     type: 'INCOME',
     taxCategory: 'FOURTH_CATEGORY_INCOME',

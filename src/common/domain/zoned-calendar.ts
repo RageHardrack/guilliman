@@ -11,10 +11,7 @@
  * Only `Intl` is used: Guilliman ships no date library, and the `cron` job in
  * `exchange-rates-cron.service.ts` already takes an IANA id the same way.
  */
-import {
-  resolveMonthWindow,
-  type MonthWindowResult,
-} from './month-window';
+import { resolveMonthWindow, type MonthWindowResult } from './month-window';
 
 /** S2: SUNAT due dates are legal Peruvian dates, whoever declares them. */
 export const LIMA_TIME_ZONE = 'America/Lima';

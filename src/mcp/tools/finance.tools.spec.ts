@@ -1599,12 +1599,9 @@ describe('FinanceTools per-user timezone (S1, S5)', () => {
     } as unknown as PrismaService;
 
     return {
-      tools: new FinanceTools(
-        prisma,
-        {
-          execute: vi.fn(async () => null),
-        } as unknown as ResolveTransactionExchangeRateUseCase,
-      ),
+      tools: new FinanceTools(prisma, {
+        execute: vi.fn(async () => null),
+      } as unknown as ResolveTransactionExchangeRateUseCase),
       prisma,
       timeZoneRead,
     };
@@ -1613,9 +1610,13 @@ describe('FinanceTools per-user timezone (S1, S5)', () => {
   /**
    * A read that really applies the tool's `date` range to `rows`, so the
    * inclusion and exclusion of a boundary row is proven, not assumed.
+   *
+   * The returned implementation is intentionally synchronous: Prisma's
+   * `findMany` is mocked, so nothing here awaits, and `mockImplementation`
+   * expects a `void`-returning function.
    */
   function byDateRange(rows: readonly Record<string, unknown>[]) {
-    return async (args: { where: { date?: { gte: Date; lt?: Date } } }) => {
+    return (args: { where: { date?: { gte: Date; lt?: Date } } }) => {
       const range = args.where.date;
       if (!range) {
         return [...rows];
@@ -1631,8 +1632,9 @@ describe('FinanceTools per-user timezone (S1, S5)', () => {
   }
 
   const dateCalls = (prisma: PrismaService, index = 0) =>
-    (prisma.transaction.findMany as ReturnType<typeof vi.fn>).mock.calls[index][0]
-      .where.date;
+    (prisma.transaction.findMany as ReturnType<typeof vi.fn>).mock.calls[
+      index
+    ][0].where.date;
 
   const idsOf = (parsed: { transactions: Array<{ id: string }> }) =>
     parsed.transactions.map((transaction) => transaction.id);

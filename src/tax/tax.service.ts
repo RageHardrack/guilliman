@@ -9,11 +9,6 @@ import { penOrRawAmount } from '../common/domain/pen-conversion';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { UpdateTaxProfileDto } from './infrastructure/dtos/update-tax-profile.dto';
 import {
-  sunatDueDate,
-  sunatDueDateSource,
-  SunatDueDateSource,
-} from './domain/sunat-due-dates';
-import {
   FOURTH_CATEGORY_ADVANCE_RATE,
   UIT_2026,
 } from './domain/tax-rules.constant';
@@ -26,6 +21,11 @@ import {
   zonedDateKey,
   zonedMonthRange,
 } from '../common/domain/zoned-calendar';
+import {
+  sunatDueDate,
+  sunatDueDateSource,
+  SunatDueDateSource,
+} from './domain/sunat-due-dates';
 
 /** S2: a fiscal year as the four-digit prefix the month keys are built from. */
 function yearPrefix(fiscalYear: number): string {
@@ -576,7 +576,11 @@ export class TaxService {
 
     // S8: the due date comes from the digit-keyed table (or the generic
     // day-20 fallback), the same rule `tique_get_tax_calendar` reports.
-    const filingDueDate = sunatDueDate(rucLastDigit, fiscalYear, period).dueDate;
+    const filingDueDate = sunatDueDate(
+      rucLastDigit,
+      fiscalYear,
+      period,
+    ).dueDate;
 
     const checklistTasks = [
       {
@@ -674,10 +678,7 @@ export class TaxService {
       },
     });
 
-    const initialTaxCredit = await this.getInitialTaxCredit(
-      userId,
-      fiscalYear,
-    );
+    const initialTaxCredit = await this.getInitialTaxCredit(userId, fiscalYear);
     const today = zonedDateKey(new Date(), LIMA_TIME_ZONE);
 
     // Gross accumulated before the month being built: the checklist's

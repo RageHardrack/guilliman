@@ -46,6 +46,7 @@ function setupSwagger(app: INestApplication): void {
     .setVersion('1.0')
     .addBearerAuth()
     .addTag('Auth', 'Autenticación y perfil de usuario')
+    .addTag('Users', 'Perfil del usuario autenticado (zona horaria)')
     .addTag('Accounts', 'Gestión de cuentas y billeteras')
     .addTag('Categories', 'Categorías de ingresos y gastos')
     .addTag('Transactions', 'Registro de movimientos financieros')

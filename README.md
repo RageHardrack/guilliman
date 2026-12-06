@@ -41,12 +41,21 @@ The Guilliman backend ships a native MCP server that exposes the Tique financial
 6. `tique_list_transactions`: Transaction rows for the token owner with optional `period` (YYYY-MM), case-insensitive `search_text` on the note, `type` filter, and `limit` (default 50, max 200). Each row carries the account `currency` and `amountPEN` (the L3f conversion: PEN as-is, USD × stored rate, null otherwise).
 7. `tique_get_cash_flow`: Monthly cash-flow report over an optional `from_month` / `to_month` window (YYYY-MM, default the last 6 months up to the current one). Per month it reports `income`, `expense`, `net`, `savingsRate` (`(income - expense) / income`, 4 decimals, `null` when the month has no income) and a `topCategories` expense breakdown (10 max), plus `fixedMonthlyCosts`: the active subscriptions normalized to a monthly amount (WEEKLY × 52/12, BIWEEKLY × 26/12, BIMONTHLY / 2, QUARTERLY / 3, SEMIANNUAL / 6, YEARLY / 12, CUSTOM by 30 / interval days). Money uses the same L5.2 rule as the budget audit: a USD row converts with its stored PEN rate, a VES row or a rate-less USD row stays raw.
 8. `tique_get_recurring_payments`: No input. Lists the rows behind the fixed-cost forecast — every active `Subscription` and every `TransactionTemplate` — as `id`, `label`, `amount`, `currency`, `recurrence`, `nextExpectedDate` and `categoryId`, grouped as `subscriptions` and `templates`. A subscription maps `frequency` → `recurrence` (`CUSTOM` reports its interval, e.g. `CUSTOM_15D`) and `nextDueDate` → `nextExpectedDate`; a template has no recurrence in the schema, so it reports `null` and takes its `currency` from its account.
-9. `tique_get_net_worth_history`: Month-end balance per account plus the consolidated net worth by currency over an optional `from_month` / `to_month` window (YYYY-MM, default the last 6 months, same rule as `tique_get_cash_flow`). Tique stores no opening balance and no snapshots, so each month end is **derived**: every account's current balance already contains all of its movements, and the tool walks backwards from it with the same balance semantics as the transaction repository (INCOME adds, EXPENSE subtracts, a TRANSFER subtracts its amount from the source and adds its `destinationAmount` to the destination). The response states `balance_basis: "derived_from_current_balance"`, so a derived figure is never mistaken for a stored snapshot. Two limits follow from the data: a reconciliation is visible because it records an INCOME/EXPENSE adjustment dated the day it was made, so it lands in that month, while an account's **initial balance** is not a transaction, so months before that account existed report its opening balance unchanged. Months are UTC keys, like the cash-flow window.
+9. `tique_get_net_worth_history`: Month-end balance per account plus the consolidated net worth by currency over an optional `from_month` / `to_month` window (YYYY-MM, default the last 6 months, same rule as `tique_get_cash_flow`). Tique stores no opening balance and no snapshots, so each month end is **derived**: every account's current balance already contains all of its movements, and the tool walks backwards from it with the same balance semantics as the transaction repository (INCOME adds, EXPENSE subtracts, a TRANSFER subtracts its amount from the source and adds its `destinationAmount` to the destination). The response states `balance_basis: "derived_from_current_balance"`, so a derived figure is never mistaken for a stored snapshot. Two limits follow from the data: a reconciliation is visible because it records an INCOME/EXPENSE adjustment dated the day it was made, so it lands in that month, while an account's **initial balance** is not a transaction, so months before that account existed report its opening balance unchanged. Months are the user's own `timezone` keys, like the cash-flow window.
 10. `tique_get_tax_calendar`: The fiscal year of `fiscal_year` (default 2026) as the user's RUC digit sees it. Per month it reports the SUNAT `dueDate` with its `dueDateSource` (`SUNAT_TABLE` for a published digit table, `GENERIC_DAY_20` otherwise), whether the date has passed, the PEN-converted 4th-category income, the 8% `advanceTax`, the `compensatedCredit` carried from previous months, the `cashPaymentDue` and the `remainingTaxCredit` after that month, plus a `status` (`DECLARED` / `PENDING`). Tique stores no SUNAT declaration, so `status` reflects the only evidence it records: the month's RHE (`statusBasis: "RHE_RECORDED"`, S4's note-based rule). The whole year costs one transaction read plus the credit row.
 11. `tique_create_transaction` (stdio only): Transaction entry with 3 UIT fiscal traceability. An `INCOME` on a USD account stores SUNAT's official buy (compra) rate of its date in `exchangeRate`, so `tique_list_transactions` reports its `amountPEN`.
 12. `tique_record_debt_payment` (stdio only): Payment against loans or cards with transactional consistency.
 
 Remote access is **read-only**: the two write tools never appear in `tools/list` over HTTP, and calling them through that route changes nothing.
+
+### Timezones in the tools
+
+Guilliman sets no server-wide `TZ`: both calendars come from `src/common/domain/zoned-calendar.ts`, which takes the zone as an argument and uses only `Intl`, so the process zone can never leak into a month.
+
+| Surfaces | Calendar |
+| -------- | -------- |
+| **Finance**: `tique_get_cash_flow`, `tique_get_net_worth_history`, `tique_get_budget_audit`, `tique_list_transactions` (`period`) | The acting user's IANA zone (`User.timezone`). The zone is read from PostgreSQL once per call and drives both the read range and the month buckets, so no row falls outside the range that selected it. A user whose `timezone` is still `null` keeps the previous **UTC** calendar exactly, so nothing changes until Tique stores a zone. The default window ends in the month the user is living in: at `2026-11-01T04:30Z` a Lima user's cash flow ends in October while a Caracas user's ends in November. |
+| **SUNAT**: `tique_get_monthly_tax_checklist`, `tique_get_tax_calendar`, `tique_get_fiscal_summary`, `tique_simulate_tax_scenario` | The fixed **`America/Lima`** calendar, whoever declares: due dates are legal Peruvian dates, so a row at 21:00 in Lima on October 31st is October's income. `tique_get_tax_calendar` bounds `fiscal_year` to 2000-2100 inclusive (default 2026). |
 
 ### Tax Configuration Per User
 
@@ -233,6 +242,43 @@ The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans
 | `:userId` in the path (`loans/user/:userId`, `tax/*/:userId`) different from the token's | 403, no changes                     |
 
 A `userId` in the query or body is still accepted for compatibility, but it is ignored.
+
+### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
+
+Each user keeps their own IANA time zone in `User.timezone` (`America/Lima`, `America/Caracas`, …), so finance days and months can follow the user instead of the server. The column is nullable with no default: `null` means "not set yet" and keeps the previous UTC behavior, and `prisma db push` at startup adds it (the repo keeps no migrations). The zone is read from PostgreSQL on every request, never from the JWT, so a 7-day token can never carry a stale zone.
+
+`GET /api/v1/auth/me` returns `timezone` next to the existing profile fields (`null` when unset).
+
+`PATCH /api/v1/users/me` changes it for the authenticated user only: the user always comes from the token, so there is no `:userId` in the route and any `userId` in the body is refused.
+
+| Body                                                       | Result                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `{"timezone": "America/Caracas"}`                          | `200`, the same profile body as `GET /auth/me` with the stored zone           |
+| `{"timezone": null}`                                       | `200`, the zone is cleared and the user returns to the previous UTC behavior  |
+| `{"timezone": "UTC+5"}`, `""`, an unknown id, or > 64 chars | `400`, the invalid zone message, and the stored zone is unchanged             |
+| `{"timezone": "+05:00"}`, `"-04:00"`, `"+0500"`             | `400`: a raw offset is not an IANA id; the stored zone is unchanged           |
+| `{}`, or any field other than `timezone` (`userId`, `email`, …) | `400`, nothing is written                                                |
+| No token, or a token whose user no longer exists            | `401`                                                                        |
+
+Accepted values are the ids `Intl.DateTimeFormat` accepts, minus a raw UTC offset: `+05:00`, `-04:00` and `+0500` are refused because S1 asks for an IANA id and a fixed offset loses the DST rules a real zone carries. A named id that only looks like an offset (`Etc/GMT+5`) is a real IANA id and is accepted, so every stored zone can be handed to the backend calendar helpers without a second check.
+
+The stored zone drives every finance month boundary (see [Timezones in the tools](#timezones-in-the-tools)); the SUNAT surfaces ignore it on purpose and always read `America/Lima`.
+
+### Finance and SUNAT calendars (`/api/v1/tax/*`)
+
+No server-wide `TZ` is ever set; the calendars come from `src/common/domain/zoned-calendar.ts` (`Intl` only, the zone passed as an argument).
+
+- **SUNAT**: every day, month and year boundary is the fixed `America/Lima` calendar, because a SUNAT due date is a legal Peruvian date whoever declares it. `getMonthlyTaxChecklist` (the declared period plus its January-to-previous-month prepayments), `getTaxCalendar` (the year read, the twelve month buckets and `dueDatePassed`), `getDeductibleItems` and `calculateProjection` build their ranges from that calendar and filter them half-open (`gte` the first Lima instant, `lt` the first instant of the next month), so a row at 21:00 in Lima on October 31st belongs to October. Nothing is migrated: only the grouping changes, and every response keeps its shape.
+- **Default fiscal year**: `GET /api/v1/tax/projection/:userId` and `GET /api/v1/tax/deductibles/:userId` default to the year Lima is living now, not the one the UTC server clock reports (the first five hours of January 1st are still December 31st in Peru).
+- **Finance months**: the REST finance endpoints are untouched by this; the per-user zone applies to the MCP finance tools above.
+
+Both routes take an optional `year`, bounded exactly like the MCP `fiscal_year` input:
+
+| `year` | Result |
+| ------ | ------ |
+| omitted | The fiscal year the Lima calendar is living right now |
+| `2000` … `2100` (both inclusive) | That fiscal year |
+| `1999`, `2101`, `-5`, `abc`, `2026.5` | `400` `Año inválido "…": usa un número entero entre 2000 y 2100.`, and no read happens |
 
 ### Health Check (`/api/v1/health`)
 

@@ -9,6 +9,7 @@ import * as bcrypt from 'bcrypt';
 
 import { LoginDto } from './dtos/login.dto';
 import { RegisterDto } from './dtos/register.dto';
+import { toUserProfile } from '../users/domain/user-profile';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 
 @Injectable()
@@ -45,17 +46,7 @@ export class AuthService {
 
     return {
       accessToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        isActive: user.isActive,
-        taxProfileEnabled: user.taxProfileEnabled,
-        taxCountry: user.taxCountry,
-        taxRuc: user.taxRuc,
-        createdAt: user.createdAt,
-      },
+      user: toUserProfile(user),
     };
   }
 
@@ -87,17 +78,7 @@ export class AuthService {
 
     return {
       accessToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        isActive: user.isActive,
-        taxProfileEnabled: user.taxProfileEnabled,
-        taxCountry: user.taxCountry,
-        taxRuc: user.taxRuc,
-        createdAt: user.createdAt,
-      },
+      user: toUserProfile(user),
     };
   }
 
@@ -110,16 +91,6 @@ export class AuthService {
       throw new UnauthorizedException('Usuario no encontrado.');
     }
 
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      isActive: user.isActive,
-      taxProfileEnabled: user.taxProfileEnabled,
-      taxCountry: user.taxCountry,
-      taxRuc: user.taxRuc,
-      createdAt: user.createdAt,
-    };
+    return toUserProfile(user);
   }
 }

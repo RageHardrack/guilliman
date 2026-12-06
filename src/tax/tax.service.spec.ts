@@ -281,8 +281,8 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           userId: 'user-1',
           type: 'EXPENSE',
           date: {
-            gte: new Date(2026, 0, 1),
-            lte: new Date(2026, 11, 31, 23, 59, 59),
+            gte: new Date('2026-01-01T05:00:00.000Z'),
+            lt: new Date('2027-01-01T05:00:00.000Z'),
           },
           taxCategory: 'DEDUCTIBLE_EXPENSE_3UIT',
         },
@@ -337,8 +337,8 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           where: {
             userId: 'user-1',
             date: {
-              gte: new Date(2026, 0, 1),
-              lte: new Date(2026, 11, 31, 23, 59, 59),
+              gte: new Date('2026-01-01T05:00:00.000Z'),
+              lt: new Date('2027-01-01T05:00:00.000Z'),
             },
           },
           include: { account: { select: { currency: true } } },
@@ -444,8 +444,8 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           where: {
             ...fourthCategoryIncome,
             date: {
-              gte: new Date(2026, 11, 1),
-              lte: new Date(2026, 12, 0, 23, 59, 59),
+              gte: new Date('2026-12-01T05:00:00.000Z'),
+              lt: new Date('2027-01-01T05:00:00.000Z'),
             },
           },
           include: accountInclude,
@@ -454,8 +454,8 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           where: {
             ...fourthCategoryIncome,
             date: {
-              gte: new Date(2026, 0, 1),
-              lte: new Date(2026, 11, 0, 23, 59, 59),
+              gte: new Date('2026-01-01T05:00:00.000Z'),
+              lt: new Date('2026-12-01T05:00:00.000Z'),
             },
           },
           include: accountInclude,
@@ -716,9 +716,9 @@ describe('TaxService getTaxCalendar (S8)', () => {
   let service: TaxService;
   let prisma: PrismaService;
 
-  // Local wall-clock dates: these rows are bucketed by the server-local month
-  // range, so a UTC literal lands in a different local month at large offsets
-  // (2026-11-30T15:00Z is already December at UTC+9).
+  // S2: these rows are bucketed by the Lima month, so they are pinned as UTC
+  // instants (15:00Z is 10:00 in Lima) instead of the process-local
+  // constructor, whose month would move with the server `TZ`.
   const priorJanOctPen = {
     id: 'tx-prior',
     type: 'INCOME',
@@ -726,7 +726,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     exchangeRate: null,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     note: 'RHE Datincorp enero-octubre',
-    date: new Date(2026, 9, 15, 10, 0),
+    date: new Date('2026-10-15T15:00:00.000Z'),
     account: { currency: 'PEN' },
   };
   const rheNov16 = {
@@ -736,7 +736,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     exchangeRate: 3.398,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     note: 'RHE Datincorp 16-nov USD 600 @ 3.398 compra',
-    date: new Date(2026, 10, 16, 10, 0),
+    date: new Date('2026-11-16T15:00:00.000Z'),
     account: { currency: 'USD' },
   };
   const rheNov30 = {
@@ -746,7 +746,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     exchangeRate: 3.455,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     note: 'RHE Datincorp 30-nov USD 600 @ 3.455 compra',
-    date: new Date(2026, 10, 30, 10, 0),
+    date: new Date('2026-11-30T15:00:00.000Z'),
     account: { currency: 'USD' },
   };
 
@@ -811,7 +811,9 @@ describe('TaxService getTaxCalendar (S8)', () => {
   });
 
   it('es digit-generic: otro dígito o sin RUC usan el día 20 genérico (S8)', async () => {
-    (prisma.user.findUnique as any).mockResolvedValue({ taxRuc: '10456789014' });
+    (prisma.user.findUnique as any).mockResolvedValue({
+      taxRuc: '10456789014',
+    });
     const foreignDigit = await service.getTaxCalendar('user-1', 2026);
 
     expect(foreignDigit.rucLastDigit).toBe(4);
@@ -872,9 +874,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
     const november = calendar.months[10];
 
-    expect(november.fourthCategoryIncome).toBe(
-      checklist.totalMonthly4thIncome,
-    );
+    expect(november.fourthCategoryIncome).toBe(checklist.totalMonthly4thIncome);
     expect(november.advanceTax).toBe(checklist.calculatedMonthlyAdvanceTax);
     expect(november.compensatedCredit).toBe(
       checklist.prepaymentsCompensatedYtd,
@@ -905,12 +905,11 @@ describe('TaxService getTaxCalendar (S8)', () => {
     expect(march.statusBasis).toBeNull();
   });
 
-  describe('dueDatePassed lee el día del servidor (S8)', () => {
-    // The months come from the server-local `localMonthRange`, so "today" has
-    // to be read from the same calendar. The pinned instants are built from
-    // local wall-clock components, never from a UTC literal: the rule under
-    // test is server-local, so a `...Z` instant would mean a different local
-    // day depending on the process TZ and the spec would only hold in Lima.
+  describe('dueDatePassed lee el día de Lima (S2, S8)', () => {
+    // S2: the months are bucketed by the fixed Lima calendar, so "today" is
+    // the Lima day whatever the process `TZ` is. Every instant is a `...Z`
+    // literal for that reason: a `new Date(y, m, d)` here would move with the
+    // server `TZ` and stop describing the rule under test.
     // The clock is pinned so these specs do not start failing once the wall
     // clock walks past 2031-01-20.
     beforeEach(() => {
@@ -922,7 +921,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
     });
 
     it('dueDatePassed distingue vencimientos pasados y futuros (S8)', async () => {
-      vi.setSystemTime(new Date(2026, 11, 4, 10, 0));
+      vi.setSystemTime(new Date('2026-12-04T15:00:00.000Z'));
 
       const past = await service.getTaxCalendar('user-1', 2020);
       const future = await service.getTaxCalendar('user-1', 2030);
@@ -933,26 +932,27 @@ describe('TaxService getTaxCalendar (S8)', () => {
       expect(future.dueDateSource).toBe('GENERIC_DAY_20');
     });
 
-    it('no marca pasado un vencimiento que en hora local todavía no llega (S8)', async () => {
-      // 2026-12-18 is the digit-3 due date of the 2026-11 period. Local 21:00
-      // of that day is still the due date in Lima, although it is already the
-      // next UTC day (2026-12-19T02:00Z).
-      vi.setSystemTime(new Date(2026, 11, 18, 21, 0));
+    it('no marca pasado un vencimiento que en Lima todavía no llega (S2)', async () => {
+      // 2026-12-18 is the digit-3 due date of the 2026-11 period. 23:30 in
+      // Lima is still the due date, although the UTC day is already the 19th.
+      vi.setSystemTime(new Date('2026-12-19T04:30:00.000Z'));
 
-      const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
+      const november = (await service.getTaxCalendar('user-1', 2026))
+        .months[10];
 
       expect(november.period).toBe('2026-11');
       expect(november.dueDate).toBe('2026-12-18');
       expect(november.dueDatePassed).toBe(false);
     });
 
-    it('marca pasado el vencimiento desde el día local siguiente (S8)', async () => {
-      // Local 00:30 of 2026-12-19: the local day after the due date. East of
-      // UTC the UTC day at that instant is still 2026-12-18, so a UTC
-      // comparison would call the filing pending.
-      vi.setSystemTime(new Date(2026, 11, 19, 0, 30));
+    it('marca pasado el vencimiento desde el día siguiente de Lima (S2)', async () => {
+      // 00:30 in Lima of 2026-12-19: the day after the due date. East of UTC
+      // the UTC day at that instant is still 2026-12-18, so a UTC comparison
+      // would call the filing pending forever.
+      vi.setSystemTime(new Date('2026-12-19T05:30:00.000Z'));
 
-      const november = (await service.getTaxCalendar('user-1', 2026)).months[10];
+      const november = (await service.getTaxCalendar('user-1', 2026))
+        .months[10];
 
       expect(november.dueDate).toBe('2026-12-18');
       expect(november.dueDatePassed).toBe(true);
@@ -969,8 +969,8 @@ describe('TaxService getTaxCalendar (S8)', () => {
         type: 'INCOME',
         taxCategory: 'FOURTH_CATEGORY_INCOME',
         date: {
-          gte: new Date(2026, 0, 1),
-          lte: new Date(2026, 11, 31, 23, 59, 59),
+          gte: new Date('2026-01-01T05:00:00.000Z'),
+          lt: new Date('2027-01-01T05:00:00.000Z'),
         },
       },
       select: {
@@ -989,5 +989,240 @@ describe('TaxService getTaxCalendar (S8)', () => {
     expect(prisma.transaction.update).not.toHaveBeenCalled();
     expect(prisma.transaction.delete).not.toHaveBeenCalled();
     expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * S2 — every SUNAT day, month and year boundary is a legal Peruvian date, so
+ * the tax surfaces read the fixed `America/Lima` calendar whatever the process
+ * `TZ` is (and whatever zone the user reading them lives in).
+ *
+ * S5 — the database is not migrated: the same rows simply group into a
+ * different month once the correct calendar reads them, and the whole point of
+ * these specs is that a row of 21:00 in Lima on October 31st is October's
+ * income, not November's.
+ *
+ * The Prisma mock emulates the `date` filter instead of returning every row,
+ * so a wrong range loses rows exactly as it would in the database.
+ */
+describe('TaxService S2/S5 — el calendario SUNAT es el de Lima', () => {
+  interface DateFilter {
+    gte?: Date;
+    lt?: Date;
+    lte?: Date;
+  }
+
+  interface TxWhere {
+    /** Every fixture row belongs to the one user the specs read as. */
+    userId?: string;
+    type?: string;
+    taxCategory?: string;
+    date?: DateFilter;
+  }
+
+  interface TxRow {
+    id?: string;
+    type?: string;
+    amount: number;
+    taxCategory?: string;
+    date?: Date;
+    note?: string | null;
+    exchangeRate?: number | null;
+    account?: { currency: string };
+  }
+
+  type FindManyArgs = { where?: TxWhere };
+
+  /** S2: Lima is UTC-5 all year, so its month starts at 05:00Z. */
+  const limaMonthStart = (monthKey: string): Date =>
+    new Date(`${monthKey}-01T05:00:00.000Z`);
+
+  const fourthCategoryIncome = (amount: number, isoInstant: string): TxRow => ({
+    id: `tx-${isoInstant}`,
+    type: 'INCOME',
+    taxCategory: 'FOURTH_CATEGORY_INCOME',
+    amount,
+    exchangeRate: null,
+    note: 'Honorarios',
+    date: new Date(isoInstant),
+    account: { currency: 'PEN' },
+  });
+
+  function matchingRows(rows: TxRow[], where?: TxWhere): TxRow[] {
+    return rows.filter((row) => {
+      if (where?.type && row.type !== where.type) {
+        return false;
+      }
+      if (where?.taxCategory && row.taxCategory !== where.taxCategory) {
+        return false;
+      }
+      const filter = where?.date;
+      const when = row.date;
+      if (!filter || !when) {
+        return true;
+      }
+      if (filter.gte && when.getTime() < filter.gte.getTime()) {
+        return false;
+      }
+      if (filter.lt && when.getTime() >= filter.lt.getTime()) {
+        return false;
+      }
+      if (filter.lte && when.getTime() > filter.lte.getTime()) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  let service: TaxService;
+  let prisma: PrismaService;
+  let findMany: Mock<(args: FindManyArgs) => Promise<unknown>>;
+  let rows: TxRow[];
+
+  beforeEach(() => {
+    rows = [];
+    prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ taxRuc: '10705438233' }),
+      },
+      transaction: { findMany: vi.fn() },
+      initialTaxCredit: {
+        findUnique: vi.fn().mockResolvedValue({ amount: 0 }),
+      },
+    } as unknown as PrismaService;
+
+    service = new TaxService(prisma);
+    findMany = prisma.transaction.findMany as unknown as typeof findMany;
+    findMany.mockImplementation((args: FindManyArgs) =>
+      Promise.resolve(matchingRows(rows, args.where)),
+    );
+  });
+
+  it('S2/S5 — una renta de las 21:00 de Lima del 31 de octubre cuenta en octubre', async () => {
+    // 2026-11-01T02:00Z is still October 31st in Lima and already November in
+    // UTC and in Caracas: the month a row belongs to is the Peruvian one.
+    rows = [fourthCategoryIncome(1000, '2026-11-01T02:00:00.000Z')];
+
+    const october = await service.getMonthlyChecklist('user-1', '2026-10');
+    const november = await service.getMonthlyChecklist('user-1', '2026-11');
+    const calendar = await service.getTaxCalendar('user-1', 2026);
+
+    expect(october.totalMonthly4thIncome).toBe(1000);
+    expect(november.totalMonthly4thIncome).toBe(0);
+    expect(calendar.months[9].fourthCategoryIncome).toBe(1000); // octubre
+    expect(calendar.months[10].fourthCategoryIncome).toBe(0); // noviembre
+    expect(calendar.months[9].advanceTax).toBe(80);
+    expect(calendar.months[10].advanceTax).toBe(0);
+  });
+
+  it('S2/S5 — la misma renta pasada la medianoche de Lima ya cuenta en noviembre', async () => {
+    // 2026-11-01T05:30Z is 00:30 of November 1st in Lima.
+    rows = [fourthCategoryIncome(2000, '2026-11-01T05:30:00.000Z')];
+
+    const october = await service.getMonthlyChecklist('user-1', '2026-10');
+    const november = await service.getMonthlyChecklist('user-1', '2026-11');
+    const calendar = await service.getTaxCalendar('user-1', 2026);
+
+    expect(october.totalMonthly4thIncome).toBe(0);
+    expect(november.totalMonthly4thIncome).toBe(2000);
+    expect(calendar.months[9].fourthCategoryIncome).toBe(0);
+    expect(calendar.months[10].fourthCategoryIncome).toBe(2000);
+  });
+
+  it('S2 — el mes y el año se leen como rangos semiabiertos de Lima', async () => {
+    rows = [];
+
+    await service.getMonthlyChecklist('user-1', '2026-11');
+    await service.getTaxCalendar('user-1', 2026);
+
+    const fourthCategoryFilter = {
+      userId: 'user-1',
+      type: 'INCOME',
+      taxCategory: 'FOURTH_CATEGORY_INCOME',
+    };
+    const accountInclude = { account: { select: { currency: true } } };
+
+    // The month being declared.
+    expect(findMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        ...fourthCategoryFilter,
+        date: {
+          gte: limaMonthStart('2026-11'),
+          lt: limaMonthStart('2026-12'),
+        },
+      },
+      include: accountInclude,
+    });
+    // The prepayments of the same year before it: January to October.
+    expect(findMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        ...fourthCategoryFilter,
+        date: {
+          gte: limaMonthStart('2026-01'),
+          lt: limaMonthStart('2026-11'),
+        },
+      },
+      include: accountInclude,
+    });
+    // The whole fiscal year of the calendar.
+    expect(findMany).toHaveBeenNthCalledWith(3, {
+      where: {
+        ...fourthCategoryFilter,
+        date: {
+          gte: limaMonthStart('2026-01'),
+          lt: limaMonthStart('2027-01'),
+        },
+      },
+      select: {
+        amount: true,
+        exchangeRate: true,
+        date: true,
+        note: true,
+        account: { select: { currency: true } },
+      },
+    });
+  });
+
+  it('S2/S5 — la proyección anual incluye la última noche de Lima del año', async () => {
+    rows = [
+      fourthCategoryIncome(1000, '2026-12-31T20:00:00.000Z'), // 15:00 Lima
+      fourthCategoryIncome(2000, '2027-01-01T02:00:00.000Z'), // 21:00 Lima
+      fourthCategoryIncome(4000, '2027-01-01T05:30:00.000Z'), // 00:30 Lima
+    ];
+
+    const projection = await service.calculateProjection('user-1', 2026);
+
+    // Both December 31st rows belong to 2026; the January 1st one does not.
+    expect(projection.grossFourthCategory).toBe(3000);
+    expect(projection.year).toBe(2026);
+  });
+
+  it('S2 — la proyección y los deducibles consultan el año fiscal de Lima', async () => {
+    rows = [];
+
+    await service.calculateProjection('user-1', 2026);
+
+    expect(findMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        userId: 'user-1',
+        date: {
+          gte: limaMonthStart('2026-01'),
+          lt: limaMonthStart('2027-01'),
+        },
+      },
+      include: { account: { select: { currency: true } } },
+    });
+    expect(findMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        userId: 'user-1',
+        type: 'EXPENSE',
+        taxCategory: 'DEDUCTIBLE_EXPENSE_3UIT',
+        date: {
+          gte: limaMonthStart('2026-01'),
+          lt: limaMonthStart('2027-01'),
+        },
+      },
+      orderBy: { date: 'desc' },
+    });
   });
 });

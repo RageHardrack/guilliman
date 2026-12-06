@@ -24,12 +24,16 @@ describe('FinanceTools', () => {
     taxProfileEnabled: true,
     taxCountry: 'PE',
     taxRuc: '10705438233',
+    // L5.2: no stored zone yet, so these tools keep the UTC calendar.
+    timezone: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
 
   beforeEach(() => {
     prisma = {
+      // S1: the zone every finance boundary reads is the acting user's own.
+      user: { findUnique: vi.fn().mockResolvedValue({ timezone: null }) },
       account: {
         findMany: vi.fn(),
         findUnique: vi.fn(),
@@ -299,9 +303,11 @@ describe('FinanceTools', () => {
         userId: 'admin-123',
         type: 'INCOME',
         note: { contains: 'datincorp', mode: 'insensitive' },
+        // The user stores no zone, so the period is the UTC month (L5.2):
+        // absolute UTC instants, never a server-local constructor.
         date: {
-          gte: new Date(2026, 10, 1),
-          lte: new Date(2026, 11, 0, 23, 59, 59),
+          gte: new Date(Date.UTC(2026, 10, 1)),
+          lt: new Date(Date.UTC(2026, 11, 1)),
         },
       },
       include: {
@@ -756,6 +762,8 @@ describe('FinanceTools tique_get_cash_flow (S5)', () => {
   beforeEach(() => {
     resolveExchangeRate = { execute: vi.fn(async () => null) };
     prisma = {
+      // L5.2: no stored zone, so this suite pins the UTC calendar.
+      user: { findUnique: vi.fn().mockResolvedValue({ timezone: null }) },
       transaction: { findMany: vi.fn().mockResolvedValue([]) },
       subscription: { findMany: vi.fn().mockResolvedValue([]) },
       transactionTemplate: { findMany: vi.fn().mockResolvedValue([]) },
@@ -813,6 +821,8 @@ describe('FinanceTools tique_get_cash_flow (S5)', () => {
       await tools.getCashFlow(admin, {});
 
       const args = (prisma.transaction.findMany as any).mock.calls[0][0];
+      // The owner of this harness stores no zone (L5.2), so the default window
+      // is the UTC calendar it always was: absolute UTC instants.
       expect(args.where.date).toEqual({
         gte: new Date(Date.UTC(2026, 5, 1)),
         lt: new Date(Date.UTC(2026, 11, 1)),
@@ -1197,6 +1207,8 @@ describe('FinanceTools tique_get_net_worth_history (S7)', () => {
 
   beforeEach(() => {
     prisma = {
+      // L5.2: no stored zone, so this suite pins the UTC calendar.
+      user: { findUnique: vi.fn().mockResolvedValue({ timezone: null }) },
       account: {
         findMany: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn(),
@@ -1426,6 +1438,8 @@ describe('FinanceTools tique_get_net_worth_history (S7)', () => {
       const res = await tools.getNetWorthHistory(admin, {});
       const parsed = JSON.parse(res.content[0].text);
 
+      // No stored zone on this owner (L5.2): the window stays on the UTC
+      // calendar, stated as absolute UTC instants.
       expect(parsed.from_month).toBe('2026-06');
       expect(parsed.to_month).toBe('2026-11');
       expect(parsed.months).toHaveLength(6);
@@ -1481,6 +1495,400 @@ describe('FinanceTools tique_get_net_worth_history (S7)', () => {
     ).rejects.toThrow(/from_month/);
 
     expect(prisma.account.findMany).not.toHaveBeenCalled();
+    expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * S1/S5 — the acting user's timezone. Every finance day and month boundary of
+ * these tools reads the zone stored on the user who asks (`User.timezone`,
+ * L5.1: one row per call, never the seven-day token), and a user without one
+ * keeps today's UTC calendar (L5.2). The window and the month keys always use
+ * that same zone (L5.4), so no row falls outside the range that selected it.
+ *
+ * `BOUNDARY` reads as October 31st in Lima and as November 1st in Caracas and
+ * UTC: the one instant that separates the three zones the request names. Every
+ * expectation below is an absolute UTC instant or a zone-local month key, so
+ * this suite has to pass under `TZ=UTC`, `TZ=America/Lima` and `TZ=Asia/Tokyo`.
+ */
+describe('FinanceTools per-user timezone (S1, S5)', () => {
+  const BOUNDARY = '2026-11-01T04:30:00.000Z';
+
+  const admin: McpActor = { id: 'admin-123' };
+
+  interface ZoneCase {
+    /** The zone stored on the user; `null` is a user without one (L5.2). */
+    stored: string | null;
+    /** The month `BOUNDARY` belongs to in that zone. */
+    boundaryMonth: '2026-10' | '2026-11';
+    /** First instant of October 2026 in that zone. */
+    octoberStart: string;
+    /** First instant of November 2026 in that zone. */
+    novemberStart: string;
+    /** First instant of December 2026 in that zone. */
+    decemberStart: string;
+  }
+
+  const ZONES: ZoneCase[] = [
+    {
+      stored: 'America/Lima',
+      boundaryMonth: '2026-10',
+      octoberStart: '2026-10-01T05:00:00.000Z',
+      novemberStart: '2026-11-01T05:00:00.000Z',
+      decemberStart: '2026-12-01T05:00:00.000Z',
+    },
+    {
+      stored: 'America/Caracas',
+      boundaryMonth: '2026-11',
+      octoberStart: '2026-10-01T04:00:00.000Z',
+      novemberStart: '2026-11-01T04:00:00.000Z',
+      decemberStart: '2026-12-01T04:00:00.000Z',
+    },
+    {
+      // L5.2: a user who has not stored a zone keeps today's UTC calendar.
+      stored: null,
+      boundaryMonth: '2026-11',
+      octoberStart: '2026-10-01T00:00:00.000Z',
+      novemberStart: '2026-11-01T00:00:00.000Z',
+      decemberStart: '2026-12-01T00:00:00.000Z',
+    },
+  ];
+
+  /** A transaction row with the only fields the read tools touch. */
+  const row = (id: string, instant: string, amount: number) => ({
+    id,
+    date: new Date(instant),
+    type: 'EXPENSE',
+    amount,
+    exchangeRate: null,
+    note: null,
+    categoryId: null,
+    category: null,
+    accountId: 'acc-pen',
+    account: { currency: 'PEN' },
+    taxCategory: 'NONE',
+    taxDocumentType: 'NONE',
+    taxDocumentNumber: null,
+  });
+
+  interface Harness {
+    tools: FinanceTools;
+    prisma: PrismaService;
+    timeZoneRead: ReturnType<typeof vi.fn>;
+  }
+
+  /** The tools over a mocked Prisma whose user row stores `stored`. */
+  function build(stored: string | null): Harness {
+    const timeZoneRead = vi.fn().mockResolvedValue({ timezone: stored });
+
+    const prisma = {
+      // Only the acting user's row is readable, and only for its zone.
+      user: { findUnique: timeZoneRead },
+      account: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn(),
+        update: vi.fn(),
+      },
+      loan: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+      loanPayment: { create: vi.fn() },
+      transaction: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn() },
+      category: { findFirst: vi.fn() },
+      subscription: { findMany: vi.fn().mockResolvedValue([]) },
+      transactionTemplate: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn(),
+    } as unknown as PrismaService;
+
+    return {
+      tools: new FinanceTools(prisma, {
+        execute: vi.fn(async () => null),
+      } as unknown as ResolveTransactionExchangeRateUseCase),
+      prisma,
+      timeZoneRead,
+    };
+  }
+
+  /**
+   * A read that really applies the tool's `date` range to `rows`, so the
+   * inclusion and exclusion of a boundary row is proven, not assumed.
+   *
+   * The returned implementation is intentionally synchronous: Prisma's
+   * `findMany` is mocked, so nothing here awaits, and `mockImplementation`
+   * expects a `void`-returning function.
+   */
+  function byDateRange(rows: readonly Record<string, unknown>[]) {
+    return (args: { where: { date?: { gte: Date; lt?: Date } } }) => {
+      const range = args.where.date;
+      if (!range) {
+        return [...rows];
+      }
+
+      return rows.filter((candidate) => {
+        const instant = (candidate.date as Date).getTime();
+        const afterStart = instant >= range.gte.getTime();
+        const beforeEnd = range.lt ? instant < range.lt.getTime() : true;
+        return afterStart && beforeEnd;
+      });
+    };
+  }
+
+  const dateCalls = (prisma: PrismaService, index = 0) =>
+    (prisma.transaction.findMany as ReturnType<typeof vi.fn>).mock.calls[
+      index
+    ][0].where.date;
+
+  const idsOf = (parsed: { transactions: Array<{ id: string }> }) =>
+    parsed.transactions.map((transaction) => transaction.id);
+
+  it('builds the cash-flow window and its buckets in the same user zone (S1, L5.4)', async () => {
+    for (const zone of ZONES) {
+      const { tools, prisma } = build(zone.stored);
+      (
+        prisma.transaction.findMany as ReturnType<typeof vi.fn>
+      ).mockImplementation(byDateRange([row('tx-boundary', BOUNDARY, 50)]));
+
+      const parsed = JSON.parse(
+        (
+          await tools.getCashFlow(admin, {
+            from_month: '2026-10',
+            to_month: '2026-11',
+          })
+        ).content[0].text,
+      );
+
+      expect(dateCalls(prisma, 0)).toEqual({
+        gte: new Date(zone.octoberStart),
+        lt: new Date(zone.decemberStart),
+      });
+
+      const months = parsed.months as Array<{
+        month: string;
+        expense: number;
+        topCategories: unknown[];
+      }>;
+      expect(months.map((month) => month.month)).toEqual([
+        '2026-10',
+        '2026-11',
+      ]);
+      // The same row is inside the window either way: only its month changes,
+      // and the bucket agrees with the range that selected it.
+      expect(months[0].expense).toBe(zone.boundaryMonth === '2026-10' ? 50 : 0);
+      expect(months[1].expense).toBe(zone.boundaryMonth === '2026-11' ? 50 : 0);
+      expect(months[0].topCategories).toEqual(
+        zone.boundaryMonth === '2026-10'
+          ? [{ category: null, amount: 50 }]
+          : [],
+      );
+    }
+  });
+
+  it('defaults the cash-flow window to the month the user is living in (S1)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(BOUNDARY));
+    try {
+      for (const zone of ZONES) {
+        const { tools, prisma } = build(zone.stored);
+        const parsed = JSON.parse(
+          (await tools.getCashFlow(admin, {})).content[0].text,
+        );
+
+        // Lima is still on October 31st at this instant; Caracas and UTC are
+        // already on November 1st.
+        expect(parsed.to_month).toBe(zone.boundaryMonth);
+        expect(parsed.from_month).toBe(
+          zone.boundaryMonth === '2026-10' ? '2026-05' : '2026-06',
+        );
+
+        const range = dateCalls(prisma, 0) as { gte: Date; lt: Date };
+        expect(range.lt).toEqual(
+          new Date(
+            zone.boundaryMonth === '2026-10'
+              ? zone.novemberStart
+              : zone.decemberStart,
+          ),
+        );
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('audits the month of the user zone (S1, L5.3)', async () => {
+    for (const zone of ZONES) {
+      const { tools, prisma } = build(zone.stored);
+      (
+        prisma.transaction.findMany as ReturnType<typeof vi.fn>
+      ).mockImplementation(byDateRange([row('tx-boundary', BOUNDARY, 50)]));
+
+      const october = JSON.parse(
+        (await tools.getBudgetAudit(admin, { period: '2026-10' })).content[0]
+          .text,
+      );
+      const november = JSON.parse(
+        (await tools.getBudgetAudit(admin, { period: '2026-11' })).content[0]
+          .text,
+      );
+
+      expect(dateCalls(prisma, 0)).toEqual({
+        gte: new Date(zone.octoberStart),
+        lt: new Date(zone.novemberStart),
+      });
+      expect(october.total_expense).toBe(
+        zone.boundaryMonth === '2026-10' ? 50 : 0,
+      );
+      expect(november.total_expense).toBe(
+        zone.boundaryMonth === '2026-11' ? 50 : 0,
+      );
+    }
+  });
+
+  it('filters list_transactions by the month of the user zone (S1, L5.3)', async () => {
+    const rows = [
+      row('tx-ended-in-october', '2026-10-31T23:30:00.000Z', 10),
+      row('tx-boundary', BOUNDARY, 20),
+    ];
+
+    for (const zone of ZONES) {
+      const { tools, prisma } = build(zone.stored);
+      (
+        prisma.transaction.findMany as ReturnType<typeof vi.fn>
+      ).mockImplementation(byDateRange(rows));
+
+      const october = JSON.parse(
+        (await tools.listTransactions(admin, { period: '2026-10' })).content[0]
+          .text,
+      );
+      const november = JSON.parse(
+        (await tools.listTransactions(admin, { period: '2026-11' })).content[0]
+          .text,
+      );
+
+      expect(dateCalls(prisma, 0)).toEqual({
+        gte: new Date(zone.octoberStart),
+        lt: new Date(zone.novemberStart),
+      });
+      expect(idsOf(october)).toEqual(
+        zone.boundaryMonth === '2026-10'
+          ? ['tx-ended-in-october', 'tx-boundary']
+          : ['tx-ended-in-october'],
+      );
+      expect(idsOf(november)).toEqual(
+        zone.boundaryMonth === '2026-10' ? [] : ['tx-boundary'],
+      );
+    }
+  });
+
+  it('buckets the net worth month-end replay by the user zone (S1, L5.4)', async () => {
+    const movement = {
+      accountId: 'acc-pen',
+      destinationAccountId: null,
+      amount: 100,
+      destinationAmount: null,
+      type: 'INCOME',
+      date: new Date(BOUNDARY),
+    };
+    const accountRow = {
+      id: 'acc-pen',
+      name: 'BCP Soles',
+      type: 'SAVINGS',
+      currency: 'PEN',
+      balance: 1300,
+    };
+
+    for (const zone of ZONES) {
+      const { tools, prisma } = build(zone.stored);
+      (prisma.account.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+        accountRow,
+      ]);
+      (
+        prisma.transaction.findMany as ReturnType<typeof vi.fn>
+      ).mockResolvedValue([movement]);
+
+      const parsed = JSON.parse(
+        (
+          await tools.getNetWorthHistory(admin, {
+            from_month: '2026-10',
+            to_month: '2026-11',
+          })
+        ).content[0].text,
+      );
+
+      expect(
+        (prisma.transaction.findMany as ReturnType<typeof vi.fn>).mock
+          .calls[0][0].where.date,
+      ).toEqual({ gte: new Date(zone.octoberStart) });
+
+      const [october, november] = parsed.months as Array<{
+        accounts: Array<{ balance: number }>;
+      }>;
+      // The boundary movement is already inside the current balance: replaying
+      // backwards only lowers October when the row belongs to November.
+      expect(october.accounts[0].balance).toBe(
+        zone.boundaryMonth === '2026-10' ? 1300 : 1200,
+      );
+      expect(november.accounts[0].balance).toBe(1300);
+    }
+  });
+
+  it('defaults the net worth history to the current month of the user (S5)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(BOUNDARY));
+    try {
+      const { tools } = build('America/Lima');
+
+      const parsed = JSON.parse(
+        (await tools.getNetWorthHistory(admin, {})).content[0].text,
+      );
+
+      expect(parsed.from_month).toBe('2026-05');
+      expect(parsed.to_month).toBe('2026-10');
+      expect(parsed.months).toHaveLength(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads the zone of the acting user, once per boundary (S1, L5.1)', async () => {
+    const { tools, prisma, timeZoneRead } = build('America/Lima');
+
+    await tools.getCashFlow(admin, {
+      from_month: '2026-10',
+      to_month: '2026-10',
+    });
+    expect(timeZoneRead).toHaveBeenCalledTimes(1);
+    expect(timeZoneRead).toHaveBeenCalledWith({
+      where: { id: 'admin-123' },
+      select: { timezone: true },
+    });
+
+    await tools.listTransactions(admin, { period: '2026-10' });
+    expect(timeZoneRead).toHaveBeenCalledTimes(2);
+    expect(timeZoneRead).toHaveBeenLastCalledWith({
+      where: { id: 'admin-123' },
+      select: { timezone: true },
+    });
+
+    // A listing without a period has no month boundary to place: no extra read.
+    await tools.listTransactions(admin, {});
+    expect(timeZoneRead).toHaveBeenCalledTimes(2);
+
+    const owners = (
+      prisma.transaction.findMany as ReturnType<typeof vi.fn>
+    ).mock.calls.map(
+      (call) => (call[0] as { where: { userId: string } }).where.userId,
+    );
+    expect(owners).toEqual(['admin-123', 'admin-123', 'admin-123']);
+  });
+
+  it('refuses a malformed period instead of building an invalid range (S1)', async () => {
+    const { tools, prisma } = build('America/Lima');
+
+    await expect(
+      tools.getBudgetAudit(admin, { period: '2026-13' }),
+    ).rejects.toThrow('Periodo inválido "2026-13": usa el formato YYYY-MM.');
+    await expect(
+      tools.listTransactions(admin, { period: 'noviembre' }),
+    ).rejects.toThrow('Periodo inválido "noviembre": usa el formato YYYY-MM.');
+
     expect(prisma.transaction.findMany).not.toHaveBeenCalled();
   });
 });

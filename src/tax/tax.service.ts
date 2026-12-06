@@ -9,21 +9,49 @@ import { penOrRawAmount } from '../common/domain/pen-conversion';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { UpdateTaxProfileDto } from './infrastructure/dtos/update-tax-profile.dto';
 import {
-  sunatDueDate,
-  sunatDueDateSource,
-  SunatDueDateSource,
-} from './domain/sunat-due-dates';
-import {
   FOURTH_CATEGORY_ADVANCE_RATE,
   UIT_2026,
 } from './domain/tax-rules.constant';
-import { localDateKey, localMonthRange } from '../common/domain/month-window';
 import {
   TaxDeductibleItem,
   TaxProjectionResult,
 } from './domain/tax-projection.entity';
+import {
+  LIMA_TIME_ZONE,
+  zonedDateKey,
+  zonedMonthRange,
+} from '../common/domain/zoned-calendar';
+import {
+  sunatDueDate,
+  sunatDueDateSource,
+  SunatDueDateSource,
+} from './domain/sunat-due-dates';
 
-// Parámetros históricos de UIT por año fiscal en Perú
+/** S2: a fiscal year as the four-digit prefix the month keys are built from. */
+function yearPrefix(fiscalYear: number): string {
+  return String(fiscalYear).padStart(4, '0');
+}
+
+/**
+ * S2: the half-open Lima range of one fiscal year. SUNAT's fiscal year is a
+ * Peruvian calendar year, so the range starts at 00:00 of January 1st in Lima
+ * (`YYYY-01-01T05:00Z`) and ends at the same instant of the next year. The
+ * caller uses `gte`/`lt`, never an inclusive end.
+ */
+function limaFiscalYearRange(fiscalYear: number): {
+  start: Date;
+  endExclusive: Date;
+} {
+  return {
+    start: zonedMonthRange(`${yearPrefix(fiscalYear)}-01`, LIMA_TIME_ZONE)
+      .start,
+    endExclusive: zonedMonthRange(
+      `${yearPrefix(fiscalYear + 1)}-01`,
+      LIMA_TIME_ZONE,
+    ).start,
+  };
+}
+
 /** A monthly tax period: four-digit year and a month from 01 to 12. */
 const MONTHLY_PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -35,6 +63,7 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+// Parámetros históricos de UIT por año fiscal en Perú
 export const UIT_ANNUAL_VALUES: Record<number, number> = {
   2024: 5150,
   2025: 5350,
@@ -176,14 +205,14 @@ export class TaxService {
     userId: string,
     year: number,
   ): Promise<TaxDeductibleItem[]> {
-    const startDate = new Date(year, 0, 1);
-    const endDate = new Date(year, 11, 31, 23, 59, 59);
+    // S2: the 3-UIT deductions are spent inside the Lima fiscal year.
+    const { start, endExclusive } = limaFiscalYearRange(year);
 
     const deductibleTxs = await this.prisma.transaction.findMany({
       where: {
         userId,
         type: 'EXPENSE',
-        date: { gte: startDate, lte: endDate },
+        date: { gte: start, lt: endExclusive },
         taxCategory: 'DEDUCTIBLE_EXPENSE_3UIT',
       },
       orderBy: { date: 'desc' },
@@ -239,13 +268,13 @@ export class TaxService {
     year: number,
   ): Promise<TaxProjectionResult> {
     const uitValue = UIT_ANNUAL_VALUES[year] || UIT_2026;
-    const startDate = new Date(year, 0, 1);
-    const endDate = new Date(year, 11, 31, 23, 59, 59);
+    // S2: the annual projection is a Peruvian fiscal year, read in Lima.
+    const { start, endExclusive } = limaFiscalYearRange(year);
 
     const transactions = await this.prisma.transaction.findMany({
       where: {
         userId,
-        date: { gte: startDate, lte: endDate },
+        date: { gte: start, lt: endExclusive },
       },
       // S4/L3f: 4th-category gross is summed in PEN when the account and a
       // stored PEN-per-USD rate make the conversion usable.
@@ -453,8 +482,11 @@ export class TaxService {
     const fiscalYear = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10);
 
-    const { start: startOfMonth, endInclusive: endOfMonth } =
-      localMonthRange(period);
+    // S2: the month being declared is the Lima month `YYYY-MM` names.
+    const { start: startOfMonth, endExclusive: endOfMonth } = zonedMonthRange(
+      period,
+      LIMA_TIME_ZONE,
+    );
 
     // S4: the RUC digit is the user's own, derived from User.taxRuc. Without
     // a usable RUC there is no due-date match and the day-20 fallback applies.
@@ -471,7 +503,7 @@ export class TaxService {
         userId,
         type: 'INCOME',
         taxCategory: 'FOURTH_CATEGORY_INCOME',
-        date: { gte: startOfMonth, lte: endOfMonth },
+        date: { gte: startOfMonth, lt: endOfMonth },
       },
       include: { account: { select: { currency: true } } },
     });
@@ -496,9 +528,9 @@ export class TaxService {
       totalMonthly4thIncome * FOURTH_CATEGORY_ADVANCE_RATE,
     );
 
-    // Calculate compensated prepayments in previous months of the same year
-    const startOfYear = new Date(fiscalYear, 0, 1);
-    const previousMonthEnd = new Date(fiscalYear, month - 1, 0, 23, 59, 59);
+    // S2: the prepayments already compensated are the Lima months before this
+    // one in the same fiscal year: January 1st up to this month's first day.
+    const { start: startOfYear } = limaFiscalYearRange(fiscalYear);
 
     let prepaymentsCompensatedYtd = 0;
     if (month > 1) {
@@ -507,7 +539,7 @@ export class TaxService {
           userId,
           type: 'INCOME',
           taxCategory: 'FOURTH_CATEGORY_INCOME',
-          date: { gte: startOfYear, lte: previousMonthEnd },
+          date: { gte: startOfYear, lt: startOfMonth },
         },
         include: { account: { select: { currency: true } } },
       });
@@ -544,7 +576,11 @@ export class TaxService {
 
     // S8: the due date comes from the digit-keyed table (or the generic
     // day-20 fallback), the same rule `tique_get_tax_calendar` reports.
-    const filingDueDate = sunatDueDate(rucLastDigit, fiscalYear, period).dueDate;
+    const filingDueDate = sunatDueDate(
+      rucLastDigit,
+      fiscalYear,
+      period,
+    ).dueDate;
 
     const checklistTasks = [
       {
@@ -606,13 +642,24 @@ export class TaxService {
     });
     const rucLastDigit = lastRucDigit(user?.taxRuc);
 
+    // S2: the twelve Lima months of the fiscal year. `range` is what the rows
+    // are bucketed with and `period` is the spelling the response and the
+    // due-date table keep.
     const periods = Array.from(
       { length: MONTHS_IN_FISCAL_YEAR },
-      (_unused, index) =>
-        `${fiscalYear}-${String(index + 1).padStart(2, '0')}`,
+      (_unused, index) => {
+        const monthNumber = String(index + 1).padStart(2, '0');
+        return {
+          period: `${fiscalYear}-${monthNumber}`,
+          range: zonedMonthRange(
+            `${yearPrefix(fiscalYear)}-${monthNumber}`,
+            LIMA_TIME_ZONE,
+          ),
+        };
+      },
     );
-    const yearStart = localMonthRange(periods[0]).start;
-    const yearEnd = localMonthRange(periods[periods.length - 1]).endInclusive;
+    const yearStart = periods[0].range.start;
+    const yearEnd = periods[periods.length - 1].range.endExclusive;
 
     // One read for the whole year: the month buckets below reuse it.
     const rows = await this.prisma.transaction.findMany({
@@ -620,7 +667,7 @@ export class TaxService {
         userId,
         type: 'INCOME',
         taxCategory: 'FOURTH_CATEGORY_INCOME',
-        date: { gte: yearStart, lte: yearEnd },
+        date: { gte: yearStart, lt: yearEnd },
       },
       select: {
         amount: true,
@@ -631,20 +678,16 @@ export class TaxService {
       },
     });
 
-    const initialTaxCredit = await this.getInitialTaxCredit(
-      userId,
-      fiscalYear,
-    );
-    const today = localDateKey(new Date());
+    const initialTaxCredit = await this.getInitialTaxCredit(userId, fiscalYear);
+    const today = zonedDateKey(new Date(), LIMA_TIME_ZONE);
 
     // Gross accumulated before the month being built: the checklist's
     // `prepaymentsCompensatedYtd` reads exactly this.
     let priorGross = 0;
 
-    const months: TaxCalendarMonth[] = periods.map((period) => {
-      const { start, endInclusive } = localMonthRange(period);
+    const months: TaxCalendarMonth[] = periods.map(({ period, range }) => {
       const monthRows = rows.filter(
-        (row) => row.date >= start && row.date <= endInclusive,
+        (row) => row.date >= range.start && row.date < range.endExclusive,
       );
       const gross = monthRows.reduce(
         (sum, row) => sum + penOrRawAmount(row),

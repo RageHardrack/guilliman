@@ -111,7 +111,9 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           type: 'INCOME',
           amount: 4080,
           taxCategory: 'FOURTH_CATEGORY_INCOME',
-          note: 'RHE Datincorp Servicios Septiembre',
+          // S1: the RHE of the month is the stored document type, not the note.
+          note: '',
+          taxDocumentType: 'RXH',
         },
       ])
       .mockResolvedValueOnce([
@@ -375,13 +377,14 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
     });
 
     describe('monthly checklist', () => {
-      it('never detects the RHE by amount, skips prior months in January, and falls back to the 20th without a RUC', async () => {
+      it('never detects the RHE by amount or note, skips prior months in January, and falls back to the 20th without a RUC', async () => {
         findMany.mockResolvedValueOnce([
           {
             type: 'INCOME',
             amount: 4080,
             taxCategory: 'FOURTH_CATEGORY_INCOME',
             note: null,
+            taxDocumentType: null,
           },
         ]);
 
@@ -393,8 +396,9 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
         expect(findMany).toHaveBeenCalledTimes(1);
         expect(checklist.fiscalYear).toBe(2027);
         expect(checklist.month).toBe(1);
-        // S4: the amount match is gone; a null note is not a Datincorp RHE.
+        // S1: neither the amount nor the note identifies the RHE; only RXH does.
         expect(checklist.datincorpRheIssued).toBe(false);
+        expect(checklist.datincorpExpectedGross).toBe(0);
         expect(checklist.rucLastDigit).toBeNull();
         expect(checklist.calculatedMonthlyAdvanceTax).toBe(326.4);
         expect(checklist.prepaymentsCompensatedYtd).toBe(0);
@@ -557,6 +561,8 @@ describe('TaxService S9 — November 2026 ground truth', () => {
   let service: TaxService;
   let prisma: PrismaService;
 
+  // S1: the two November RHEs are stored with empty notes (Phase B/C), so the
+  // only evidence left is the document type they carry.
   const rheNov16 = {
     id: 'tx-rhe-16',
     type: 'INCOME',
@@ -564,7 +570,8 @@ describe('TaxService S9 — November 2026 ground truth', () => {
     exchangeRate: 3.398,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     taxWithholdingAmount: 0,
-    note: 'RHE Datincorp 16-nov USD 600 @ 3.398 compra',
+    note: '',
+    taxDocumentType: 'RXH',
     account: { currency: 'USD' },
   };
   const rheNov30 = {
@@ -574,7 +581,8 @@ describe('TaxService S9 — November 2026 ground truth', () => {
     exchangeRate: 3.455,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     taxWithholdingAmount: 0,
-    note: 'RHE Datincorp 30-nov USD 600 @ 3.455 compra',
+    note: '',
+    taxDocumentType: 'RXH',
     account: { currency: 'USD' },
   };
   const priorJanOctPen = {
@@ -583,7 +591,7 @@ describe('TaxService S9 — November 2026 ground truth', () => {
     amount: 4080,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
     taxWithholdingAmount: 0,
-    note: 'RHE Datincorp enero-octubre',
+    note: '',
     account: { currency: 'PEN' },
   };
 
@@ -719,13 +727,14 @@ describe('TaxService getTaxCalendar (S8)', () => {
   // S2: these rows are bucketed by the Lima month, so they are pinned as UTC
   // instants (15:00Z is 10:00 in Lima) instead of the process-local
   // constructor, whose month would move with the server `TZ`.
+  // S1: the migrated rows carry no note; their document type is the evidence.
   const priorJanOctPen = {
     id: 'tx-prior',
     type: 'INCOME',
     amount: 4080,
     exchangeRate: null,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
-    note: 'RHE Datincorp enero-octubre',
+    note: '',
     date: new Date('2026-10-15T15:00:00.000Z'),
     account: { currency: 'PEN' },
   };
@@ -735,7 +744,8 @@ describe('TaxService getTaxCalendar (S8)', () => {
     amount: 600,
     exchangeRate: 3.398,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
-    note: 'RHE Datincorp 16-nov USD 600 @ 3.398 compra',
+    note: '',
+    taxDocumentType: 'RXH',
     date: new Date('2026-11-16T15:00:00.000Z'),
     account: { currency: 'USD' },
   };
@@ -745,7 +755,8 @@ describe('TaxService getTaxCalendar (S8)', () => {
     amount: 600,
     exchangeRate: 3.455,
     taxCategory: 'FOURTH_CATEGORY_INCOME',
-    note: 'RHE Datincorp 30-nov USD 600 @ 3.455 compra',
+    note: '',
+    taxDocumentType: 'RXH',
     date: new Date('2026-11-30T15:00:00.000Z'),
     account: { currency: 'USD' },
   };
@@ -885,12 +896,42 @@ describe('TaxService getTaxCalendar (S8)', () => {
     expect(november.rheRecorded).toBe(checklist.datincorpRheIssued);
   });
 
+  it('S1: el tipo RXH activa las tres superficies aunque la nota esté vacía', async () => {
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([priorJanOctPen, rheNov16, rheNov30])
+      .mockResolvedValueOnce([rheNov16, rheNov30])
+      .mockResolvedValueOnce([priorJanOctPen]);
+
+    const calendar = await service.getTaxCalendar('user-1', 2026);
+    const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
+    const november = calendar.months[10];
+
+    // Nothing to match a client on: the rows only carry the document type.
+    expect([rheNov16.note, rheNov30.note]).toEqual(['', '']);
+    expect(november.rheRecorded).toBe(true);
+    expect(november.status).toBe('DECLARED');
+    expect(november.statusBasis).toBe('RHE_RECORDED');
+    expect(checklist.datincorpRheIssued).toBe(true);
+    // The gross is the PEN sum of the same RXH rows: 600 × 3.398 + 600 × 3.455.
+    expect(checklist.datincorpExpectedGross).toBe(4111.8);
+    expect(checklist.checklistTasks[0]).toMatchObject({
+      id: 'RHE_ISSUANCE',
+      completed: true,
+    });
+    // S4.5: the task names the RHE, not one client.
+    expect(checklist.checklistTasks[0].title).toBe(
+      'Emisión de RHE de 4ta categoría',
+    );
+  });
+
   it('un mes sin RHE registrado queda PENDING aunque tenga renta (S8)', async () => {
     (prisma.transaction.findMany as any).mockResolvedValue([
       {
         amount: 1000,
         exchangeRate: null,
-        note: 'Honorarios sin RHE',
+        // S1: a note naming the client is no evidence; only the RXH type is.
+        note: 'RHE de honorarios de marzo',
+        taxDocumentType: null,
         date: new Date('2026-03-10T15:00:00.000Z'),
         account: { currency: 'PEN' },
       },
@@ -977,7 +1018,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
         amount: true,
         exchangeRate: true,
         date: true,
-        note: true,
+        taxDocumentType: true,
         account: { select: { currency: true } },
       },
     });
@@ -1177,7 +1218,7 @@ describe('TaxService S2/S5 — el calendario SUNAT es el de Lima', () => {
         amount: true,
         exchangeRate: true,
         date: true,
-        note: true,
+        taxDocumentType: true,
         account: { select: { currency: true } },
       },
     });

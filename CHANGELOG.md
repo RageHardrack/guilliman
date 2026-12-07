@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **tax**: RHE issuance detection reads the stored `taxDocumentType` instead of the note. `getMonthlyTaxChecklist().datincorpRheIssued`, the `RHE_ISSUANCE` checklist task and `getTaxCalendar().months[].rheRecorded` now come from one pure helper, `isRheIssued` / `isRheRow` (`src/tax/domain/rhe-issuance.ts`, Prisma-free like its sibling `ruc-digit.ts`): a period has an RHE when it holds a 4th-category income row whose `taxDocumentType` is `RXH`. Rows stored with empty notes used to report `false` although the RHEs existed; no regex, note text, document number or client name takes part, and the field names stay as they are because the MCP clients consume them. The calendar's year read now selects `taxDocumentType` and no longer selects `note`, so both surfaces answer from the same rule. `datincorpExpectedGross` is the PEN sum of the same `RXH` rows, and the RHE checklist task and the `tique_get_monthly_tax_checklist` tool description describe the RHE instead of one client.
+
 ## [0.10.0] - 2026-12-05
 
 ### Added

@@ -84,7 +84,7 @@ export class McpServerFactory {
 
     server.tool(
       'tique_get_monthly_tax_checklist',
-      'Consulta el estado de obligaciones fiscales del mes (emisión RHE Datincorp, pago a cuenta 8% sobre la renta de 4ta categoría convertida a PEN, saldo a favor por usuario y vencimiento según el último dígito del RUC del usuario).',
+      'Consulta el estado de obligaciones fiscales del mes (emisión del RHE de 4ta categoría, pago a cuenta 8% sobre la renta de 4ta categoría convertida a PEN, saldo a favor por usuario y vencimiento según el último dígito del RUC del usuario).',
       GetMonthlyTaxChecklistSchema,
       async (args) => this.fiscalTools.getMonthlyTaxChecklist(actor, args),
     );

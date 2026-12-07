@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import { lastRucDigit } from './domain/ruc-digit';
+import { isRheIssued, isRheRow } from './domain/rhe-issuance';
 import { penOrRawAmount } from '../common/domain/pen-conversion';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { UpdateTaxProfileDto } from './infrastructure/dtos/update-tax-profile.dto';
@@ -84,7 +85,10 @@ export interface MonthlyTaxChecklistResult {
   rucLastDigit: number | null;
   filingDueDate: string;
   datincorpRheIssued: boolean;
-  /** S4: gross of the datincorp RHE rows detected in the period (PEN). */
+  /**
+   * S1: PEN gross of the period's `RXH` rows, the same rows the flag above is
+   * derived from.
+   */
   datincorpExpectedGross: number;
   calculatedMonthlyAdvanceTax: number;
   totalMonthly4thIncome: number;
@@ -513,14 +517,13 @@ export class TaxService {
       0,
     );
 
-    // S4: the RHE is detected by the note (the monthly query already pins
-    // taxCategory = FOURTH_CATEGORY_INCOME). The amount never identifies it.
-    const datincorpTxs = monthlyTxs.filter((tx) =>
-      (tx.note || '').toLowerCase().includes('datincorp'),
-    );
-    const datincorpRheIssued = datincorpTxs.length > 0;
+    // S1: the month's RHE is the stored document type of its 4th-category
+    // rows (the query above already pins the category). The note, the document
+    // number and the amount never identify it.
+    const rheRows = monthlyTxs.filter(isRheRow);
+    const datincorpRheIssued = isRheIssued(monthlyTxs);
     const datincorpExpectedGross = round2(
-      datincorpTxs.reduce((sum, tx) => sum + penOrRawAmount(tx), 0),
+      rheRows.reduce((sum, tx) => sum + penOrRawAmount(tx), 0),
     );
 
     // Calculate monthly advance payment (8% of the PEN-converted income)
@@ -585,7 +588,7 @@ export class TaxService {
     const checklistTasks = [
       {
         id: 'RHE_ISSUANCE',
-        title: 'Emisión de RHE Datincorp',
+        title: 'Emisión de RHE de 4ta categoría',
         completed: datincorpRheIssued,
         description: `Emitir RHE electrónico por la renta bruta de 4ta categoría del período (S/ ${totalMonthly4thIncome.toFixed(2)}) sin retención.`,
       },
@@ -626,8 +629,8 @@ export class TaxService {
    * (digit-generic, S8), the money is the checklist's own math (8% of the
    * PEN-converted 4th-category income, credit from `initial_tax_credits`), and
    * a month counts as `DECLARED` only on recorded evidence: Tique stores no
-   * SUNAT declaration, so the RHE of the month (S4's note-based rule) is what
-   * it can prove. `dueDatePassed` lets the caller flag lateness without the
+   * SUNAT declaration, so the RHE of the month (`taxDocumentType = RXH`, S1) is
+   * what it can prove. `dueDatePassed` lets the caller flag lateness without the
    * tool guessing whether a filing happened outside Tique.
    *
    * The whole year costs one transaction read plus the credit row.
@@ -673,7 +676,7 @@ export class TaxService {
         amount: true,
         exchangeRate: true,
         date: true,
-        note: true,
+        taxDocumentType: true,
         account: { select: { currency: true } },
       },
     });
@@ -693,9 +696,7 @@ export class TaxService {
         (sum, row) => sum + penOrRawAmount(row),
         0,
       );
-      const rheRecorded = monthRows.some((row) =>
-        (row.note || '').toLowerCase().includes('datincorp'),
-      );
+      const rheRecorded = isRheIssued(monthRows);
 
       const { dueDate, source } = sunatDueDate(
         rucLastDigit,

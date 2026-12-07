@@ -6,6 +6,10 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { TaxService } from './tax.service';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 
+// Typed stand-in for `prisma.transaction.findMany`: Prisma's real signature
+// returns a `PrismaPromise`, so the fixtures mock resolved rows instead
+type FindManyMock = Mock<(...args: unknown[]) => Promise<unknown>>;
+
 describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
   let service: TaxService;
   let prisma: PrismaService;
@@ -681,7 +685,7 @@ describe('TaxService S9 — November 2026 ground truth', () => {
       account: { currency: 'PEN' },
     };
 
-    (prisma.transaction.findMany as any)
+    (prisma.transaction.findMany as unknown as FindManyMock)
       .mockResolvedValueOnce([rheNov16, rheNov30, feeWithoutRhe])
       .mockResolvedValueOnce([priorJanOctPen]);
 
@@ -935,7 +939,7 @@ describe('TaxService getTaxCalendar (S8)', () => {
   });
 
   it('S1: el tipo RXH activa las tres superficies aunque la nota esté vacía', async () => {
-    (prisma.transaction.findMany as any)
+    (prisma.transaction.findMany as unknown as FindManyMock)
       .mockResolvedValueOnce([priorJanOctPen, rheNov16, rheNov30])
       .mockResolvedValueOnce([rheNov16, rheNov30])
       .mockResolvedValueOnce([priorJanOctPen]);

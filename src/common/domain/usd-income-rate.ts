@@ -8,7 +8,11 @@
  *   USD, exactly the semantics `pen-conversion` reads back (L3f).
  * - A rate the caller already sent is a manual override and always wins (L8).
  * - `EXPENSE`, `TRANSFER`, VES and PEN rows keep today's behavior: whatever the
- *   caller sent, and nothing when the caller sent nothing.
+ *   caller sent, and nothing when the caller sent nothing. That asymmetry is
+ *   intentional — FX is captured on USD income only — and it has a price: a
+ *   USD expense stores no rate unless the caller sent one, so money totals
+ *   budget it by its raw amount through `penOrRawAmount` and the expense is
+ *   under-counted in PEN until a rate exists for it.
  */
 
 /** A caller-supplied rate is usable only when it is a finite positive number. */

@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
 ### Added
 
 - **tax**: `tique_get_tax_calendar` reports `NOT_REQUIRED` for a month that already ended with no filing obligation, instead of `PENDING`. The monthly `status` union becomes `'DECLARED' | 'NOT_REQUIRED' | 'PENDING'` with `statusBasis: 'RHE_RECORDED' | 'INCOME_BELOW_THRESHOLD' | null`, derived in precedence order: a recorded RHE keeps the month `DECLARED` / `RHE_RECORDED` even below the minimum (a filed month is never reported as exempt); otherwise a month whose Lima `range.endExclusive` is at or before now and whose PEN-converted 4th-category income stays at or below SUNAT's monthly filing minimum is `NOT_REQUIRED` / `INCOME_BELOW_THRESHOLD`; every other month stays `PENDING` / `null`, which is what the current and future months report. The minimum is a new year-keyed constant, `FOURTH_CATEGORY_FILING_THRESHOLD_PEN_BY_YEAR` + `fourthCategoryFilingThreshold` (`src/tax/domain/tax-rules.constant.ts`): S/ 4,010 for 2026 per Superintendencia Resolution 000390-2025/SUNAT, deliberately not derived from the UIT because 0.75 UIT would be 4,012.50, and absent for a year SUNAT published none, so no exemption is invented there. `datincorpExpectedGross` stays as it is — the PEN sum of the period's `RXH` rows, which is the expected RHE amount, not the month's total income — because the Hermes Phase F crons consume it.

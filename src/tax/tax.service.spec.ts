@@ -666,6 +666,34 @@ describe('TaxService S9 — November 2026 ground truth', () => {
     expect(checklist.remainingTaxCredit).toBe(2147.2);
   });
 
+  it('PRESERVE — datincorpExpectedGross sigue siendo la suma PEN de las filas RXH (S2, S4.3)', async () => {
+    // A 4th-category row that is not an RHE: income of the month, but outside
+    // the row set the expected gross is derived from.
+    const feeWithoutRhe = {
+      id: 'tx-no-rhe',
+      type: 'INCOME',
+      amount: 1000,
+      exchangeRate: null,
+      taxCategory: 'FOURTH_CATEGORY_INCOME',
+      taxWithholdingAmount: 0,
+      note: '',
+      taxDocumentType: null,
+      account: { currency: 'PEN' },
+    };
+
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([rheNov16, rheNov30, feeWithoutRhe])
+      .mockResolvedValueOnce([priorJanOctPen]);
+
+    const checklist = await service.getMonthlyChecklist('user-1', '2026-11');
+
+    // The field is kept for the MCP clients and still measures the RHE rows:
+    // 600 × 3.398 + 600 × 3.455, without the 1,000 PEN that has no RHE.
+    expect(checklist.datincorpExpectedGross).toBe(4111.8);
+    expect(checklist.totalMonthly4thIncome).toBe(5111.8);
+    expect(checklist.datincorpRheIssued).toBe(true);
+  });
+
   it('PRESERVE — VES 4th-category rows keep their raw amount (L3f)', async () => {
     (prisma.transaction.findMany as any)
       .mockResolvedValueOnce([
@@ -782,43 +810,53 @@ describe('TaxService getTaxCalendar (S8)', () => {
   });
 
   it('arma los 12 meses con el vencimiento del dígito del RUC (S8)', async () => {
-    const calendar = await service.getTaxCalendar('user-1', 2026);
+    // G2: January's status now depends on whether its own period has already
+    // ended, so the clock is pinned instead of reading the wall clock.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-04T15:00:00.000Z'));
 
-    expect(calendar.fiscalYear).toBe(2026);
-    expect(calendar.rucLastDigit).toBe(3);
-    expect(calendar.dueDateSource).toBe('SUNAT_TABLE');
-    expect(calendar.initialTaxCredit).toBe(2800);
-    expect(calendar.remainingTaxCredit).toBe(2800);
-    expect(calendar.months.map((month) => month.period)).toEqual([
-      '2026-01',
-      '2026-02',
-      '2026-03',
-      '2026-04',
-      '2026-05',
-      '2026-06',
-      '2026-07',
-      '2026-08',
-      '2026-09',
-      '2026-10',
-      '2026-11',
-      '2026-12',
-    ]);
-    // A month without movements: nothing filed, no advance, full credit.
-    expect(calendar.months[0]).toEqual({
-      period: '2026-01',
-      dueDate: '2026-02-18',
-      dueDateSource: 'SUNAT_TABLE',
-      dueDatePassed: true,
-      status: 'PENDING',
-      statusBasis: null,
-      rheRecorded: false,
-      fourthCategoryIncome: 0,
-      advanceTax: 0,
-      compensatedCredit: 0,
-      cashPaymentDue: 0,
-      remainingTaxCredit: 2800,
-    });
-    expect(calendar.months[11].dueDate).toBe('2027-01-20');
+    try {
+      const calendar = await service.getTaxCalendar('user-1', 2026);
+
+      expect(calendar.fiscalYear).toBe(2026);
+      expect(calendar.rucLastDigit).toBe(3);
+      expect(calendar.dueDateSource).toBe('SUNAT_TABLE');
+      expect(calendar.initialTaxCredit).toBe(2800);
+      expect(calendar.remainingTaxCredit).toBe(2800);
+      expect(calendar.months.map((month) => month.period)).toEqual([
+        '2026-01',
+        '2026-02',
+        '2026-03',
+        '2026-04',
+        '2026-05',
+        '2026-06',
+        '2026-07',
+        '2026-08',
+        '2026-09',
+        '2026-10',
+        '2026-11',
+        '2026-12',
+      ]);
+      // A month without movements whose period already ended: nothing filed,
+      // no advance, full credit, and no filing was required either (G2/D3).
+      expect(calendar.months[0]).toEqual({
+        period: '2026-01',
+        dueDate: '2026-02-18',
+        dueDateSource: 'SUNAT_TABLE',
+        dueDatePassed: true,
+        status: 'NOT_REQUIRED',
+        statusBasis: 'INCOME_BELOW_THRESHOLD',
+        rheRecorded: false,
+        fourthCategoryIncome: 0,
+        advanceTax: 0,
+        compensatedCredit: 0,
+        cashPaymentDue: 0,
+        remainingTaxCredit: 2800,
+      });
+      expect(calendar.months[11].dueDate).toBe('2027-01-20');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('es digit-generic: otro dígito o sin RUC usan el día 20 genérico (S8)', async () => {
@@ -927,7 +965,10 @@ describe('TaxService getTaxCalendar (S8)', () => {
   it('un mes sin RHE registrado queda PENDING aunque tenga renta (S8)', async () => {
     (prisma.transaction.findMany as any).mockResolvedValue([
       {
-        amount: 1000,
+        // S2/D3: the income clears the year's filing minimum, which is what
+        // keeps a month with no RHE and no recorded filing `PENDING` instead of
+        // `NOT_REQUIRED`.
+        amount: 5000,
         exchangeRate: null,
         // S1: a note naming the client is no evidence; only the RXH type is.
         note: 'RHE de honorarios de marzo',
@@ -939,8 +980,8 @@ describe('TaxService getTaxCalendar (S8)', () => {
 
     const march = (await service.getTaxCalendar('user-1', 2026)).months[2];
 
-    expect(march.fourthCategoryIncome).toBe(1000);
-    expect(march.advanceTax).toBe(80);
+    expect(march.fourthCategoryIncome).toBe(5000);
+    expect(march.advanceTax).toBe(400);
     expect(march.rheRecorded).toBe(false);
     expect(march.status).toBe('PENDING');
     expect(march.statusBasis).toBeNull();
@@ -1069,6 +1110,7 @@ describe('TaxService S2/S5 — el calendario SUNAT es el de Lima', () => {
     date?: Date;
     note?: string | null;
     exchangeRate?: number | null;
+    taxDocumentType?: string | null;
     account?: { currency: string };
   }
 
@@ -1264,6 +1306,119 @@ describe('TaxService S2/S5 — el calendario SUNAT es el de Lima', () => {
         },
       },
       orderBy: { date: 'desc' },
+    });
+  });
+
+  /**
+   * G2 (S2/D3) — the 4th-category income of a period that has already ended
+   * and stays at or below SUNAT's monthly filing minimum is `NOT_REQUIRED`,
+   * never `PENDING`. A filed month wins over the exemption, and a year without
+   * a published minimum invents nothing.
+   *
+   * The clock is pinned because "the period has already ended" is exactly what
+   * the rule reads, so the spec must not ask the wall clock what `now` is.
+   */
+  describe('G2 — el mínimo mensual de presentación (S2, D3)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      // 2026-12-04 in Lima: January to November have ended, December has not.
+      vi.setSystemTime(new Date('2026-12-04T15:00:00.000Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('un mes vencido sin renta queda NOT_REQUIRED, no PENDING (S2, D3)', async () => {
+      rows = [];
+
+      const calendar = await service.getTaxCalendar('user-1', 2026);
+      const october = calendar.months[9];
+
+      // 2026-10 is the month S4.3 verifies against prod data: no movement.
+      expect(october.period).toBe('2026-10');
+      expect(october.fourthCategoryIncome).toBe(0);
+      expect(october.rheRecorded).toBe(false);
+      expect(october.status).toBe('NOT_REQUIRED');
+      expect(october.statusBasis).toBe('INCOME_BELOW_THRESHOLD');
+
+      // Every ended month of the year answers the same, without exceptions.
+      expect(calendar.months.slice(0, 11).map((month) => month.status)).toEqual(
+        Array.from({ length: 11 }, () => 'NOT_REQUIRED'),
+      );
+
+      // December is still being lived: it stays pending until it ends, and the
+      // missing exemption is not reported as a reason.
+      expect(calendar.months[11].period).toBe('2026-12');
+      expect(calendar.months[11].status).toBe('PENDING');
+      expect(calendar.months[11].statusBasis).toBeNull();
+    });
+
+    it('un RHE registrado gana sobre la exención por debajo del mínimo (S2, D3)', async () => {
+      // March is over and 1,000 PEN is far below the minimum, but the month has
+      // the one thing the exemption cannot override: a recorded RHE.
+      rows = [
+        {
+          ...fourthCategoryIncome(1000, '2026-03-10T15:00:00.000Z'),
+          taxDocumentType: 'RXH',
+        },
+      ];
+
+      const march = (await service.getTaxCalendar('user-1', 2026)).months[2];
+
+      expect(march.period).toBe('2026-03');
+      expect(march.fourthCategoryIncome).toBe(1000);
+      expect(march.rheRecorded).toBe(true);
+      expect(march.status).toBe('DECLARED');
+      expect(march.statusBasis).toBe('RHE_RECORDED');
+    });
+
+    it('un mes vencido sobre el mínimo y sin RHE sigue PENDING (S2, D3)', async () => {
+      // 4,080 PEN of October: the fixture the calendar already reports, and the
+      // reason it keeps behaving as it did.
+      rows = [fourthCategoryIncome(4080, '2026-10-15T15:00:00.000Z')];
+
+      const october = (await service.getTaxCalendar('user-1', 2026)).months[9];
+
+      expect(october.fourthCategoryIncome).toBe(4080);
+      expect(october.status).toBe('PENDING');
+      expect(october.statusBasis).toBeNull();
+    });
+
+    it('la exención empieza en el mínimo publicado: 4,010 PEN exento, 4,010.01 no (S2, D3)', async () => {
+      // 4,010 PEN is the 2026 minimum published by Superintendencia Resolution
+      // 000390-2025/SUNAT. It is deliberately not 0.75 UIT (5,350 × 0.75 =
+      // 4,012.50), so the constant carries its own value.
+      rows = [fourthCategoryIncome(4010, '2026-03-10T15:00:00.000Z')];
+      const atMinimum = (await service.getTaxCalendar('user-1', 2026))
+        .months[2];
+
+      expect(atMinimum.fourthCategoryIncome).toBe(4010);
+      expect(atMinimum.status).toBe('NOT_REQUIRED');
+      expect(atMinimum.statusBasis).toBe('INCOME_BELOW_THRESHOLD');
+
+      rows = [fourthCategoryIncome(4010.01, '2026-03-10T15:00:00.000Z')];
+      const aboveMinimum = (await service.getTaxCalendar('user-1', 2026))
+        .months[2];
+
+      expect(aboveMinimum.fourthCategoryIncome).toBe(4010.01);
+      expect(aboveMinimum.status).toBe('PENDING');
+      expect(aboveMinimum.statusBasis).toBeNull();
+    });
+
+    it('un año sin mínimo publicado no inventa la exención (S2, D3)', async () => {
+      rows = [];
+
+      const calendar = await service.getTaxCalendar('user-1', 2025);
+
+      // Every month of 2025 has ended by the pinned clock, yet the year has no
+      // published minimum: nothing is exempt, so nothing turns NOT_REQUIRED.
+      expect(
+        calendar.months.every(
+          (month) => month.status === 'PENDING' && month.statusBasis === null,
+        ),
+      ).toBe(true);
+      expect(calendar.months[9].status).toBe('PENDING');
     });
   });
 });

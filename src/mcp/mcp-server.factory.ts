@@ -84,7 +84,7 @@ export class McpServerFactory {
 
     server.tool(
       'tique_get_monthly_tax_checklist',
-      'Consulta el estado de obligaciones fiscales del mes (emisión RHE Datincorp, pago a cuenta 8% sobre la renta de 4ta categoría convertida a PEN, saldo a favor por usuario y vencimiento según el último dígito del RUC del usuario).',
+      'Consulta el estado de obligaciones fiscales del mes (emisión del RHE de 4ta categoría, pago a cuenta 8% sobre la renta de 4ta categoría convertida a PEN, saldo a favor por usuario y vencimiento según el último dígito del RUC del usuario).',
       GetMonthlyTaxChecklistSchema,
       async (args) => this.fiscalTools.getMonthlyTaxChecklist(actor, args),
     );
@@ -142,7 +142,7 @@ export class McpServerFactory {
 
     server.tool(
       'tique_get_tax_calendar',
-      'Calendario tributario de un año fiscal: tabla de vencimientos SUNAT según el último dígito del RUC del usuario, renta de 4ta categoría convertida a PEN, pago a cuenta 8% y saldo a favor restante de cada mes, y estado de declaración derivado del RHE registrado.',
+      'Calendario tributario de un año fiscal: tabla de vencimientos SUNAT según el último dígito del RUC del usuario, renta de 4ta categoría convertida a PEN, pago a cuenta 8% y saldo a favor restante de cada mes, y estado de declaración de cada mes: `DECLARED` cuando el RHE del mes está registrado, `NOT_REQUIRED` cuando el período ya venció y su renta de 4ta no supera el mínimo mensual de presentación de SUNAT de ese año, y `PENDING` en cualquier otro caso.',
       GetTaxCalendarSchema,
       async (args) => this.fiscalTools.getTaxCalendar(actor, args),
     );

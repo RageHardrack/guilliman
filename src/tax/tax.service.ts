@@ -5,13 +5,10 @@ import {
 } from '@nestjs/common';
 
 import { lastRucDigit } from './domain/ruc-digit';
+import { isRheIssued, isRheRow } from './domain/rhe-issuance';
 import { penOrRawAmount } from '../common/domain/pen-conversion';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { UpdateTaxProfileDto } from './infrastructure/dtos/update-tax-profile.dto';
-import {
-  FOURTH_CATEGORY_ADVANCE_RATE,
-  UIT_2026,
-} from './domain/tax-rules.constant';
 import {
   TaxDeductibleItem,
   TaxProjectionResult,
@@ -26,6 +23,11 @@ import {
   sunatDueDateSource,
   SunatDueDateSource,
 } from './domain/sunat-due-dates';
+import {
+  FOURTH_CATEGORY_ADVANCE_RATE,
+  fourthCategoryFilingThreshold,
+  UIT_2026,
+} from './domain/tax-rules.constant';
 
 /** S2: a fiscal year as the four-digit prefix the month keys are built from. */
 function yearPrefix(fiscalYear: number): string {
@@ -63,6 +65,44 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * S2/D3: how the calendar labels one month's filing obligation. `DECLARED`
+ * means the month has its RHE recorded, `NOT_REQUIRED` means its period has
+ * already ended at or below SUNAT's monthly filing minimum, and `PENDING` is
+ * every other month (the current and future ones included).
+ */
+export type TaxCalendarMonthStatus = 'DECLARED' | 'NOT_REQUIRED' | 'PENDING';
+
+/**
+ * S2/D3: the evidence behind `TaxCalendarMonthStatus`, `null` when the month is
+ * still `PENDING`. `RHE_RECORDED` outranks `INCOME_BELOW_THRESHOLD`: a filed
+ * month is never reported as exempt.
+ */
+export type TaxCalendarMonthStatusBasis =
+  'RHE_RECORDED' | 'INCOME_BELOW_THRESHOLD' | null;
+
+/**
+ * S2/D3: one month's filing status, in precedence order. A recorded RHE wins
+ * over everything, so a month filed below the minimum stays `DECLARED`; the
+ * exemption applies only to a period that has already ended at or below the
+ * minimum, and every other month stays `PENDING`.
+ */
+function monthFilingStatus(
+  rheRecorded: boolean,
+  belowFilingThreshold: boolean,
+): {
+  status: TaxCalendarMonthStatus;
+  statusBasis: TaxCalendarMonthStatusBasis;
+} {
+  if (rheRecorded) {
+    return { status: 'DECLARED', statusBasis: 'RHE_RECORDED' };
+  }
+  if (belowFilingThreshold) {
+    return { status: 'NOT_REQUIRED', statusBasis: 'INCOME_BELOW_THRESHOLD' };
+  }
+  return { status: 'PENDING', statusBasis: null };
+}
+
 // Parámetros históricos de UIT por año fiscal en Perú
 export const UIT_ANNUAL_VALUES: Record<number, number> = {
   2024: 5150,
@@ -84,7 +124,12 @@ export interface MonthlyTaxChecklistResult {
   rucLastDigit: number | null;
   filingDueDate: string;
   datincorpRheIssued: boolean;
-  /** S4: gross of the datincorp RHE rows detected in the period (PEN). */
+  /**
+   * S1/S2: PEN gross of the period's `RXH` rows, the same rows the flag above
+   * is derived from. Kept, with this name, because the MCP clients (the Hermes
+   * Phase F crons) consume it: it is the expected RHE amount, never the month's
+   * total income.
+   */
   datincorpExpectedGross: number;
   calculatedMonthlyAdvanceTax: number;
   totalMonthly4thIncome: number;
@@ -114,10 +159,13 @@ export interface TaxCalendarMonth {
   dueDateSource: SunatDueDateSource;
   /** Whether the due date is already behind the current day. */
   dueDatePassed: boolean;
-  /** `DECLARED` when the month's RHE is recorded, else `PENDING`. */
-  status: 'DECLARED' | 'PENDING';
-  /** Why the month is `DECLARED`; `null` while nothing was recorded. */
-  statusBasis: 'RHE_RECORDED' | null;
+  /**
+   * `DECLARED` when the month's RHE is recorded, `NOT_REQUIRED` when the period
+   * already ended at or below SUNAT's monthly filing minimum, else `PENDING`.
+   */
+  status: TaxCalendarMonthStatus;
+  /** Why the month carries that status; `null` while nothing decided it. */
+  statusBasis: TaxCalendarMonthStatusBasis;
   rheRecorded: boolean;
   /** PEN-converted 4th-category income of the month (L3f). */
   fourthCategoryIncome: number;
@@ -513,14 +561,13 @@ export class TaxService {
       0,
     );
 
-    // S4: the RHE is detected by the note (the monthly query already pins
-    // taxCategory = FOURTH_CATEGORY_INCOME). The amount never identifies it.
-    const datincorpTxs = monthlyTxs.filter((tx) =>
-      (tx.note || '').toLowerCase().includes('datincorp'),
-    );
-    const datincorpRheIssued = datincorpTxs.length > 0;
+    // S1: the month's RHE is the stored document type of its 4th-category
+    // rows (the query above already pins the category). The note, the document
+    // number and the amount never identify it.
+    const rheRows = monthlyTxs.filter(isRheRow);
+    const datincorpRheIssued = isRheIssued(monthlyTxs);
     const datincorpExpectedGross = round2(
-      datincorpTxs.reduce((sum, tx) => sum + penOrRawAmount(tx), 0),
+      rheRows.reduce((sum, tx) => sum + penOrRawAmount(tx), 0),
     );
 
     // Calculate monthly advance payment (8% of the PEN-converted income)
@@ -585,7 +632,7 @@ export class TaxService {
     const checklistTasks = [
       {
         id: 'RHE_ISSUANCE',
-        title: 'Emisión de RHE Datincorp',
+        title: 'Emisión de RHE de 4ta categoría',
         completed: datincorpRheIssued,
         description: `Emitir RHE electrónico por la renta bruta de 4ta categoría del período (S/ ${totalMonthly4thIncome.toFixed(2)}) sin retención.`,
       },
@@ -626,9 +673,15 @@ export class TaxService {
    * (digit-generic, S8), the money is the checklist's own math (8% of the
    * PEN-converted 4th-category income, credit from `initial_tax_credits`), and
    * a month counts as `DECLARED` only on recorded evidence: Tique stores no
-   * SUNAT declaration, so the RHE of the month (S4's note-based rule) is what
-   * it can prove. `dueDatePassed` lets the caller flag lateness without the
+   * SUNAT declaration, so the RHE of the month (`taxDocumentType = RXH`, S1) is
+   * what it can prove. `dueDatePassed` lets the caller flag lateness without the
    * tool guessing whether a filing happened outside Tique.
+   *
+   * S2/D3: a month whose Lima period already ended and whose PEN 4th-category
+   * income stays at or below SUNAT's monthly filing minimum is `NOT_REQUIRED`,
+   * not `PENDING`; the minimum is the year-keyed constant of
+   * `domain/tax-rules.constant.ts`, so a year without a published one keeps
+   * `PENDING` instead of inventing an exemption.
    *
    * The whole year costs one transaction read plus the credit row.
    */
@@ -673,13 +726,18 @@ export class TaxService {
         amount: true,
         exchangeRate: true,
         date: true,
-        note: true,
+        taxDocumentType: true,
         account: { select: { currency: true } },
       },
     });
 
     const initialTaxCredit = await this.getInitialTaxCredit(userId, fiscalYear);
-    const today = zonedDateKey(new Date(), LIMA_TIME_ZONE);
+    // One clock read: `dueDatePassed` and "the period already ended" must
+    // describe the same instant of the same call.
+    const now = new Date();
+    const today = zonedDateKey(now, LIMA_TIME_ZONE);
+    // S2/D3: the year's filing minimum, or `null` when SUNAT published none.
+    const filingThreshold = fourthCategoryFilingThreshold(fiscalYear);
 
     // Gross accumulated before the month being built: the checklist's
     // `prepaymentsCompensatedYtd` reads exactly this.
@@ -693,9 +751,8 @@ export class TaxService {
         (sum, row) => sum + penOrRawAmount(row),
         0,
       );
-      const rheRecorded = monthRows.some((row) =>
-        (row.note || '').toLowerCase().includes('datincorp'),
-      );
+      const rheRecorded = isRheIssued(monthRows);
+      const fourthCategoryIncome = round2(gross);
 
       const { dueDate, source } = sunatDueDate(
         rucLastDigit,
@@ -718,15 +775,22 @@ export class TaxService {
 
       priorGross += gross;
 
+      // S2/D3: only a period that has already ended can be exempt, and the
+      // comparison is made on the same rounded income the response reports.
+      const periodEnded = range.endExclusive.getTime() <= now.getTime();
+      const belowFilingThreshold =
+        periodEnded &&
+        filingThreshold !== null &&
+        fourthCategoryIncome <= filingThreshold;
+
       return {
         period,
         dueDate,
         dueDateSource: source,
         dueDatePassed: dueDate < today,
-        status: rheRecorded ? 'DECLARED' : 'PENDING',
-        statusBasis: rheRecorded ? 'RHE_RECORDED' : null,
+        ...monthFilingStatus(rheRecorded, belowFilingThreshold),
         rheRecorded,
-        fourthCategoryIncome: round2(gross),
+        fourthCategoryIncome,
         advanceTax,
         compensatedCredit,
         cashPaymentDue,

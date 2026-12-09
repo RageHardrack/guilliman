@@ -6,38 +6,48 @@ import { describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module';
 import { StreamingModule } from './streaming.module';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
+import { StreamSecretCipher } from './application/ports/stream-secret-cipher.port';
 import { InMemoryDedupeStore } from './application/services/in-memory-dedupe.store';
 import { StreamEventDedupeStore } from './application/ports/stream-event-dedupe.port';
+import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
+import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
+import { AesGcmStreamSecretCipher } from './infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
+import { PrismaStreamProviderRepository } from './infrastructure/adapters/prisma/prisma-stream-provider.repository';
 
-const compile = () =>
-  Test.createTestingModule({
+const testKey = Buffer.alloc(32, 3).toString('base64');
+
+/**
+ * The module graph is compiled, never initialized: PrismaService is replaced by
+ * an empty double, so no database is touched.
+ */
+const compile = async (env: Record<string, string> = {}) => {
+  const moduleRef = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({
         isGlobal: true,
         ignoreEnvFile: true,
-        load: [
-          () => ({
-            STREAM_DEDUPE_TTL_SECONDS: '5',
-            STREAM_DEDUPE_MAX_ENTRIES: '10',
-          }),
-        ],
+        load: [() => ({ STREAM_TOKEN_ENCRYPTION_KEY: testKey, ...env })],
       }),
       StreamingModule,
     ],
-  }).compile();
+  })
+    .overrideProvider(PrismaService)
+    .useValue({})
+    .compile();
 
-describe('StreamingModule wiring (G1: only what exists)', () => {
+  return moduleRef;
+};
+
+describe('StreamingModule wiring', () => {
   it('binds the in-memory dedupe store to its port', async () => {
-    const moduleRef = await compile();
+    const moduleRef = await compile({
+      STREAM_DEDUPE_TTL_SECONDS: '5',
+      STREAM_DEDUPE_MAX_ENTRIES: '10',
+    });
 
     expect(moduleRef.get(StreamEventDedupeStore)).toBeInstanceOf(
       InMemoryDedupeStore,
     );
-  });
-
-  it('reads the dedupe TTL and cap from configuration', async () => {
-    const moduleRef = await compile();
-
     expect(moduleRef.get(StreamEventDedupeStore).snapshot()).toEqual({
       size: 0,
       capacity: 10,
@@ -46,32 +56,51 @@ describe('StreamingModule wiring (G1: only what exists)', () => {
     });
   });
 
-  it('ships no controller until the feed task lands', () => {
-    const metadata = Reflect.getMetadata('controllers', StreamingModule) as
-      unknown[] | undefined;
-
-    expect(metadata ?? []).toEqual([]);
-  });
-
   it('defaults to the spec TTL and cap when the environment is silent', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
-        StreamingModule,
-      ],
-    }).compile();
+    const moduleRef = await compile();
 
     expect(moduleRef.get(StreamEventDedupeStore).snapshot()).toMatchObject({
       capacity: 5000,
       ttlSeconds: 900,
     });
   });
+
+  it('binds the Prisma provider repository to its port (G2)', async () => {
+    const moduleRef = await compile();
+
+    expect(moduleRef.get(StreamProviderRepository)).toBeInstanceOf(
+      PrismaStreamProviderRepository,
+    );
+    expect(moduleRef.get(StreamProvidersController)).toBeInstanceOf(
+      StreamProvidersController,
+    );
+  });
+
+  it('binds a cipher that can actually encrypt the secrets (G2)', async () => {
+    const moduleRef = await compile();
+    const cipher = moduleRef.get(StreamSecretCipher);
+
+    expect(cipher).toBeInstanceOf(AesGcmStreamSecretCipher);
+    expect((cipher as AesGcmStreamSecretCipher).isReady()).toBe(true);
+  });
+
+  it('registers the provider admin controller and nothing else yet', async () => {
+    const moduleRef = await compile();
+    const controllers = (Reflect.getMetadata('controllers', StreamingModule) ??
+      []) as unknown[];
+
+    expect(controllers).toEqual([StreamProvidersController]);
+    expect(moduleRef.get(StreamProvidersController)).toBeInstanceOf(
+      StreamProvidersController,
+    );
+  });
 });
 
 /**
  * Preserve: the real `AppModule` graph still resolves with the new module
- * registered. The graph is compiled, never initialized, so no database, Discord
- * client or scheduler is started.
+ * registered, and the module adds no boot side effect of its own. The graph is
+ * compiled, never initialized, so no database, Discord client or scheduler is
+ * started.
  */
 describe('AppModule registration (preserve)', () => {
   it('resolves the streaming providers inside the real AppModule graph', async () => {
@@ -83,9 +112,12 @@ describe('AppModule registration (preserve)', () => {
     expect(moduleRef.get(StreamEventDedupeStore)).toBeInstanceOf(
       InMemoryDedupeStore,
     );
+    expect(moduleRef.get(StreamProviderRepository)).toBeInstanceOf(
+      PrismaStreamProviderRepository,
+    );
   });
 
-  it('adds no boot side effect: no lifecycle hook, no controller, no cron', () => {
+  it('adds no boot side effect: no lifecycle hook and no cron', () => {
     const lifecycleHooks = [
       'onModuleInit',
       'onApplicationBootstrap',
@@ -98,8 +130,5 @@ describe('AppModule registration (preserve)', () => {
         Object.getOwnPropertyNames(StreamingModule.prototype),
       ).not.toContain(hook);
     }
-    expect(Reflect.getMetadata('controllers', StreamingModule) ?? []).toEqual(
-      [],
-    );
   });
 });

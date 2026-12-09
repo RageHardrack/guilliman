@@ -32,3 +32,17 @@ export abstract class StreamSecretCipher {
   abstract encrypt(plaintext: string, aad: SecretAad): EncryptedSecret;
   abstract decrypt(blob: string, aad: SecretAad): string;
 }
+
+/**
+ * Raised when no usable key material is configured. Writes fail closed instead
+ * of storing a plaintext secret, and the registry answers `503`
+ * (`encryption_unavailable`) rather than crashing the app (R6).
+ */
+export class StreamSecretUnavailableError extends Error {
+  constructor(
+    message = 'Stream secret encryption is not configured for this deployment',
+  ) {
+    super(message);
+    this.name = 'StreamSecretUnavailableError';
+  }
+}

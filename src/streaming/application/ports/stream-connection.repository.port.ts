@@ -23,7 +23,6 @@ export interface RotateStreamTokensData {
   previousRefreshTokenCipher: string | null;
   accessTokenCipher: string;
   refreshTokenCipher: string | null;
-  keyId: string;
   expiresAt: Date | null;
   refreshExpiresAt: Date | null;
 }

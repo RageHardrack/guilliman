@@ -26,6 +26,7 @@ import { CurrentUser } from '../../../auth/current-user.decorator';
 import { deriveWebhookCallbackUrl } from '../../domain/callback-url';
 import { StreamProviderRepository } from '../../application/ports/stream-provider.repository.port';
 import { UpdateStreamProviderUseCase } from '../../application/use-cases/update-stream-provider.use-case';
+import { ConnectStreamPlatformUseCase } from '../../application/use-cases/connect-stream-platform.use-case';
 import { RegisterStreamProviderUseCase } from '../../application/use-cases/register-stream-provider.use-case';
 import {
   CreateStreamProviderDto,
@@ -55,6 +56,7 @@ export class StreamProvidersController {
   constructor(
     private readonly registerUseCase: RegisterStreamProviderUseCase,
     private readonly updateUseCase: UpdateStreamProviderUseCase,
+    private readonly connectUseCase: ConnectStreamPlatformUseCase,
     private readonly repository: StreamProviderRepository,
     private readonly config: ConfigService,
   ) {}
@@ -157,6 +159,29 @@ export class StreamProvidersController {
       updated,
       this.callbackUrl(updated.platform),
     );
+  }
+
+  @Post(':platform/authorize')
+  @ApiOperation({
+    summary: 'Iniciar el flujo OAuth de la plataforma (Admin)',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'authorizeUrl con state de un solo uso; el client secret nunca aparece',
+  })
+  @ApiResponse({ status: 400, description: 'Plataforma desconocida' })
+  @ApiResponse({
+    status: 501,
+    description: 'La plataforma aún no tiene cliente OAuth en esta fase',
+  })
+  @ApiResponse({
+    status: 503,
+    description:
+      'Proveedor no registrado o deshabilitado, o cifrado no disponible',
+  })
+  async authorize(@Param('platform') platform: string) {
+    return this.connectUseCase.authorize({ platform });
   }
 
   private callbackUrl(platform: Platform): string | null {

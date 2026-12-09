@@ -17,6 +17,7 @@ import { StreamProvider } from '../../domain/stream-provider';
 import { StreamProvidersController } from './stream-providers.controller';
 import { StreamProviderRepository } from '../../application/ports/stream-provider.repository.port';
 import { UpdateStreamProviderUseCase } from '../../application/use-cases/update-stream-provider.use-case';
+import { ConnectStreamPlatformUseCase } from '../../application/use-cases/connect-stream-platform.use-case';
 import {
   RegisterStreamProviderUseCase,
   RegisteredStreamProvider,
@@ -40,6 +41,12 @@ const buildController = (
     findAll?: () => Promise<StreamProvider[]>;
     /** Absent key = configured test value; explicit undefined = not configured. */
     publicBaseUrl?: string;
+    authorize?: (input: { platform: unknown }) => Promise<{
+      authorizeUrl: string;
+      state: string;
+      expiresAt: string;
+      codeChallengeMethod: 'S256' | null;
+    }>;
   } = {},
 ) => {
   const registerUseCase = {
@@ -54,6 +61,18 @@ const buildController = (
   const updateUseCase = {
     execute: vi.fn(options.update ?? (async () => provider)),
   } as unknown as UpdateStreamProviderUseCase;
+  const connectUseCase = {
+    authorize: vi.fn(
+      options.authorize ??
+        (async () => ({
+          authorizeUrl: 'https://id.twitch.tv/oauth2/authorize?state=abc',
+          state: 'abc',
+          expiresAt: '2026-12-09T23:10:00.000Z',
+          codeChallengeMethod: null,
+        })),
+    ),
+    complete: vi.fn(),
+  } as unknown as ConnectStreamPlatformUseCase;
   const repository = {
     findByPlatform: vi.fn(options.findByPlatform ?? (async () => provider)),
     findAll: vi.fn(options.findAll ?? (async () => [provider])),
@@ -72,10 +91,12 @@ const buildController = (
   return {
     registerUseCase,
     updateUseCase,
+    connectUseCase,
     repository,
     controller: new StreamProvidersController(
       registerUseCase,
       updateUseCase,
+      connectUseCase,
       repository,
       config,
     ),
@@ -279,6 +300,25 @@ describe('StreamProvidersController responses (masking rule)', () => {
     expect(body.clientIdMasked).toBe('abcd…mnop');
     expect(body.callbackUrl).toBe(
       'https://api.dragon-zul.dev/api/v1/webhooks/twitch',
+    );
+  });
+});
+
+describe('StreamProvidersController authorize surface (acceptance 1.5)', () => {
+  it('starts the connect flow for the requested platform', async () => {
+    const { controller, connectUseCase } = buildController();
+
+    const body = await controller.authorize('twitch');
+
+    expect(connectUseCase.authorize).toHaveBeenCalledWith({
+      platform: 'twitch',
+    });
+    expect(body).toMatchObject({
+      state: 'abc',
+      codeChallengeMethod: null,
+    });
+    expect(body.authorizeUrl).toContain(
+      'https://id.twitch.tv/oauth2/authorize',
     );
   });
 });

@@ -110,6 +110,22 @@ describe('PrismaStreamProviderRepository (D11: rows, not env)', () => {
     await expect(repository.create(createData)).rejects.toBe(failure);
   });
 
+  it('finds a provider by id, or null', async () => {
+    const { prisma, streamProvider } = buildDouble();
+    const repository = new PrismaStreamProviderRepository(prisma);
+
+    await expect(repository.findById('provider-1')).resolves.toMatchObject({
+      id: 'provider-1',
+    });
+    expect(streamProvider.findUnique).toHaveBeenCalledWith({
+      where: { id: 'provider-1' },
+    });
+
+    streamProvider.findUnique.mockResolvedValue(null);
+
+    await expect(repository.findById('nope')).resolves.toBeNull();
+  });
+
   it('finds a provider by platform, or null', async () => {
     const { prisma, streamProvider } = buildDouble();
     const repository = new PrismaStreamProviderRepository(prisma);

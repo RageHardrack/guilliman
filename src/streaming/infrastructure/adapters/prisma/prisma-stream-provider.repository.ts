@@ -56,6 +56,12 @@ export class PrismaStreamProviderRepository implements StreamProviderRepository 
     }
   }
 
+  async findById(id: string): Promise<StreamProvider | null> {
+    const raw = await this.prisma.streamProvider.findUnique({ where: { id } });
+
+    return raw === null ? null : this.mapToDomain(raw);
+  }
+
   async findByPlatform(platform: Platform): Promise<StreamProvider | null> {
     const raw = await this.prisma.streamProvider.findUnique({
       where: { platform },

@@ -273,3 +273,49 @@ describe('reading the cipher keys from configuration (lazy, no env validation)',
     );
   });
 });
+
+describe('cipher regressions and read-only key rings', () => {
+  it('decrypts a previous-key blob even when the current key is absent', () => {
+    const encrypted = cipher({ keys: { v1: keyA } }).encrypt(
+      'shh',
+      twitchClientSecret,
+    );
+    const readOnly = cipher({ currentKeyId: 'v2', keys: { v1: keyA } });
+
+    expect(readOnly.isReady()).toBe(false);
+    expect(readOnly.decrypt(encrypted.blob, twitchClientSecret)).toBe('shh');
+    expect(() => readOnly.encrypt('shh', twitchClientSecret)).toThrow(
+      StreamSecretUnavailableError,
+    );
+  });
+
+  it('refuses an 11-byte IV', () => {
+    const blob = cipher().encrypt('shh', twitchClientSecret).blob;
+    const parts = segments(blob);
+    parts[1] = Buffer.alloc(11, 1).toString('base64');
+
+    expect(() => cipher().decrypt(parts.join(':'), twitchClientSecret)).toThrow(
+      StreamingDomainError,
+    );
+  });
+
+  it('refuses a 15-byte authentication tag', () => {
+    const blob = cipher().encrypt('shh', twitchClientSecret).blob;
+    const parts = segments(blob);
+    parts[2] = Buffer.alloc(15, 1).toString('base64');
+
+    expect(() => cipher().decrypt(parts.join(':'), twitchClientSecret)).toThrow(
+      StreamingDomainError,
+    );
+  });
+
+  it('reports an unready cipher for 33-byte key material', () => {
+    const tooLong = Buffer.alloc(33, 9).toString('base64');
+    const logger = { warn: vi.fn() };
+    const built = cipher({ keys: { v1: tooLong }, logger });
+
+    expect(built.isReady()).toBe(false);
+    expect(built.availableKeyIds()).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});

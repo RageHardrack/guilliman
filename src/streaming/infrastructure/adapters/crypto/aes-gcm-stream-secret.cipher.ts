@@ -195,7 +195,10 @@ export class AesGcmStreamSecretCipher extends StreamSecretCipher {
   }
 
   decrypt(blob: string, aad: SecretAad): string {
-    if (!this.isReady()) {
+    // Reads accept the current key and every listed previous one (Encryption at
+    // rest), so a deployment that lost only the current key can still read old
+    // rows. A ring with nothing in it can read nothing: fail closed.
+    if (this.keyMaterial.size === 0) {
       throw new StreamSecretUnavailableError();
     }
     if (typeof blob !== 'string') {

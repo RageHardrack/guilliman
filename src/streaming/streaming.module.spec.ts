@@ -1,10 +1,14 @@
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
+import { Injectable, Module } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 
 import { describe, expect, it } from 'vitest';
 
 import { AppModule } from '../app.module';
 import { StreamingModule } from './streaming.module';
+import { ExchangeRatesModule } from '../exchange-rates/exchange-rates.module';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { StreamOAuthClient } from './application/ports/stream-oauth-client.port';
 import { StreamSecretCipher } from './application/ports/stream-secret-cipher.port';
@@ -205,5 +209,110 @@ describe('AppModule registration (preserve)', () => {
         Object.getOwnPropertyNames(StreamingModule.prototype),
       ).not.toContain(hook);
     }
+  });
+});
+
+/**
+ * A3: `ScheduleModule.forRoot()` was imported by both ExchangeRatesModule and
+ * StreamingModule, so every cron was explored twice (the verifier saw the hourly
+ * validation run twice and degraded frames emitted twice). The registration must
+ * live in exactly one module; the rest of the app only declares `@Cron` handlers.
+ */
+@Injectable()
+class ScheduleProbeCron {
+  ticks = 0;
+
+  @Cron(CronExpression.EVERY_HOUR, { name: 'schedule-probe-cron' })
+  tick(): void {
+    this.ticks += 1;
+  }
+}
+
+@Module({
+  imports: [ScheduleModule.forRoot()],
+  providers: [ScheduleProbeCron],
+})
+class ScheduleProbeModule {}
+
+const scheduleRegistrations = (): string[] => {
+  const owners: string[] = [];
+  const visited = new Set<unknown>();
+  const walk = (moduleRef: unknown, owner: string): void => {
+    if (
+      moduleRef === null ||
+      moduleRef === undefined ||
+      visited.has(moduleRef)
+    ) {
+      return;
+    }
+    visited.add(moduleRef);
+    const imports =
+      typeof moduleRef === 'function'
+        ? ((Reflect.getMetadata('imports', moduleRef) ?? []) as unknown[])
+        : [];
+    for (const entry of imports) {
+      if (entry === ScheduleModule) {
+        owners.push(owner);
+        continue;
+      }
+      if (typeof entry === 'object' && entry !== null) {
+        const dynamic = entry as { module?: unknown };
+        if (dynamic.module === ScheduleModule) {
+          owners.push(owner);
+          continue;
+        }
+        walk(dynamic.module, owner);
+        continue;
+      }
+      walk(entry, (entry as { name?: string }).name ?? owner);
+    }
+  };
+  walk(AppModule, 'AppModule');
+
+  return owners;
+};
+
+describe('schedule registration (A3)', () => {
+  it('keeps ScheduleModule.forRoot() in exactly one module', () => {
+    expect(scheduleRegistrations()).toEqual([ExchangeRatesModule.name]);
+  });
+
+  it('registers each streaming cron exactly once', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ STREAM_TOKEN_ENCRYPTION_KEY: testKey })],
+        }),
+        ScheduleProbeModule,
+        StreamingModule,
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue({
+        streamProvider: {
+          findUnique: async () => null,
+          findMany: async () => [],
+        },
+      })
+      .compile();
+    await moduleRef.init();
+    const registry = moduleRef.get(SchedulerRegistry);
+    const names = [...registry.getCronJobs().keys()];
+
+    expect(names.filter((name) => name === 'schedule-probe-cron')).toHaveLength(
+      1,
+    );
+    expect(
+      names.filter((name) => name === 'stream-credential-validation-hourly'),
+    ).toHaveLength(1);
+    expect(
+      names.filter((name) => name === 'stream-subscription-reconcile'),
+    ).toHaveLength(1);
+    const probe = moduleRef.get(ScheduleProbeCron);
+    await registry.getCronJob('schedule-probe-cron').fireOnTick();
+    expect(probe.ticks).toBe(1);
+    await moduleRef.close();
   });
 });

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatMessage } from '../../domain/chat-message';
 import { chatStreamEvent } from '../../domain/stream-event';
 import { StreamFeedController } from './stream-feed.controller';
+import { sanitizeFeedUrl } from '../services/stream-feed-request.hook';
 import { OverlayFeedTokenGuard } from '../guards/overlay-feed-token.guard';
 import { StreamFeedBufferService } from '../services/stream-feed-buffer.service';
 import { StreamEventPublisher } from '../../application/ports/stream-event-publisher.port';
@@ -103,6 +104,9 @@ const buildApp = async (
     new FastifyAdapter({ forceCloseConnections: true }),
   );
   app.setGlobalPrefix('api/v1');
+  // The production app enables a permissive global CORS; the feed's allow-list
+  // must override it, including on refusals.
+  app.enableCors({ origin: true, credentials: true });
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address();
   const port =
@@ -275,6 +279,54 @@ describe('StreamFeedController over real HTTP (AC 1.1, 1.2, 1.14)', () => {
 
     expect(headers['access-control-allow-origin']).toBeUndefined();
     reader.close();
+  });
+
+  it('strips ?token= before anything can log the URL and still authenticates', async () => {
+    const harness = await start();
+
+    const response = await fetch(
+      `${harness.baseUrl}?token=${TOKEN}&other=kept`,
+      {},
+    );
+    const reader = response.body?.getReader();
+    expect(response.status).toBe(200);
+    await reader?.cancel();
+
+    expect(
+      sanitizeFeedUrl(`/api/v1/streaming/feed?token=${TOKEN}&other=1`),
+    ).toEqual({
+      url: '/api/v1/streaming/feed?other=1',
+      token: TOKEN,
+    });
+    expect(sanitizeFeedUrl('/api/v1/streaming/feed?other=1')).toEqual({
+      url: '/api/v1/streaming/feed?other=1',
+      token: null,
+    });
+  });
+
+  it('applies the feed allow-list to refusals too (no ACAO for a foreign origin)', async () => {
+    const harness = await start();
+
+    const refused = await fetch(harness.baseUrl, {
+      headers: {
+        origin: 'https://evil.test',
+        authorization: 'Bearer not-a-token',
+      },
+    });
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get('access-control-allow-origin')).toBeNull();
+    await refused.body?.cancel();
+
+    const allowed = await fetch(harness.baseUrl, {
+      headers: {
+        origin: 'https://overlay.dragon-azul.dev',
+        authorization: 'Bearer not-a-token',
+      },
+    });
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(
+      'https://overlay.dragon-azul.dev',
+    );
+    await allowed.body?.cancel();
   });
 
   it('echoes CORS only for an allowed origin', async () => {

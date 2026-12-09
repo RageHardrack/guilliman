@@ -4,7 +4,6 @@ import { dedupeKey } from '../../domain/dedupe';
 import { Platform } from '../../domain/platform';
 import { ActHoldGate } from '../services/act-hold-gate';
 import { eventDedupeKey } from '../../domain/stream-event';
-import { StreamingDomainError } from '../../domain/streaming-domain-error';
 import { StreamEventDedupeStore } from '../ports/stream-event-dedupe.port';
 import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamSubscriptionRepository } from '../ports/stream-subscription.repository.port';
@@ -159,13 +158,11 @@ export class IngestStreamEventUseCase {
     );
     try {
       await this.reconciliations.execute(platform);
-    } catch (error) {
-      if (error instanceof StreamingDomainError) {
-        this.logger.warn(`streaming.ingest.reconcile_failed (${platform})`);
-
-        return;
-      }
-      throw error;
+    } catch {
+      // The revocation is already recorded; a failed recreation is reported by
+      // the reconcile pass itself, and the platform must still get its 200
+      // {status:'revoked'} (A4).
+      this.logger.warn(`streaming.ingest.reconcile_failed (${platform})`);
     }
   }
 }

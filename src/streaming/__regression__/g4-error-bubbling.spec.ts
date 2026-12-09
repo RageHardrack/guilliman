@@ -147,7 +147,7 @@ describe('G4 probes: internal failure on the revocation path', () => {
     await app.close();
   });
 
-  it('a non-domain reconcile failure also bubbles as 500; a domain failure stays 200', async () => {
+  it('corrected by A4: no reconcile failure bubbles; the revocation always answers 200', async () => {
     const subs = {
       markRevoked: vi.fn().mockResolvedValue(true),
     } as unknown as StreamSubscriptionRepository;
@@ -163,7 +163,8 @@ describe('G4 probes: internal failure on the revocation path', () => {
       headers: { 'content-type': 'application/json', ...signed1.headers },
       payload: signed1.rawBody,
     });
-    expect(r1.statusCode).toBe(500);
+    expect(r1.statusCode).toBe(200);
+    expect(JSON.parse(r1.body)).toEqual({ status: 'revoked' });
     await app1.close();
 
     const { StreamingDomainError } =

@@ -149,6 +149,22 @@ describe('IngestStreamEventUseCase: control messages (AC 1.6)', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('answers revoked even when the reconcile pass throws (A4)', async () => {
+    const { useCase, reconcile } = buildIngest();
+    (reconcile.execute as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('Helix 403'),
+    );
+
+    const result = await useCase.execute({
+      platform: 'twitch',
+      messageId: 'msg-revocation-fail',
+      messageType: 'revocation',
+      payload: parse(controlFixture('revocation')),
+    });
+
+    expect(result).toEqual({ status: 'revoked' });
+  });
+
   it('ignores an unknown envelope message type', async () => {
     const { useCase, publish } = buildIngest();
 

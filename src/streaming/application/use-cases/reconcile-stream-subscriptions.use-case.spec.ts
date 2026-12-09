@@ -8,6 +8,7 @@ import { OAuthRequestError } from '../ports/stream-oauth-client.port';
 import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
 import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
+import { TwitchApiError } from '../../infrastructure/adapters/twitch/twitch-api.client';
 import { StreamConnectionRepository } from '../ports/stream-connection.repository.port';
 import { ReconcileStreamSubscriptionsUseCase } from './reconcile-stream-subscriptions.use-case';
 import { AesGcmStreamSecretCipher } from '../../infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
@@ -397,5 +398,31 @@ describe('ReconcileStreamSubscriptionsUseCase.removeAll (AC 1.4 deletion path)',
       reason: 'app_token_unavailable',
     });
     expect(manager.removeAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReconcileStreamSubscriptionsUseCase: platform failures (A4)', () => {
+  it('answers a skip and degrades instead of throwing a Helix error', async () => {
+    const { useCase, manager, connections, publishStatus } = buildUseCase();
+    (
+      manager.reconcile as unknown as ReturnType<typeof vi.fn>
+    ).mockRejectedValue(
+      new TwitchApiError(403, 'Helix rejected the request (403)'),
+    );
+
+    await expect(useCase.execute('twitch')).resolves.toEqual({
+      status: 'skipped',
+      reason: 'platform_unavailable',
+    });
+    expect(connections.markState).toHaveBeenCalledWith(
+      'connection-1',
+      'DEGRADED',
+      'reconcile_failed',
+    );
+    expect(publishStatus).toHaveBeenCalledWith({
+      platform: 'twitch',
+      state: 'degraded',
+      reason: 'reconcile_failed',
+    });
   });
 });

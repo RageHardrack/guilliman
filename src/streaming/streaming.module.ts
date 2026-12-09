@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ScheduleModule } from '@nestjs/schedule';
 
 import { ActHoldGate } from './application/services/act-hold-gate';
 import { StreamSource } from './application/ports/stream-source.port';
@@ -91,7 +90,9 @@ function readPositiveInt(
  * real buffer, and nothing else changes.
  */
 @Module({
-  imports: [PrismaModule, ScheduleModule.forRoot()],
+  // ScheduleModule.forRoot() lives in ExchangeRatesModule only (A3): a second
+  // registration double-explored every @Cron in the app.
+  imports: [PrismaModule],
   controllers: [
     StreamProvidersController,
     StreamConnectionsController,

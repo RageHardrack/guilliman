@@ -24,6 +24,7 @@ const DEFAULT_PUBLIC_BASE_URL = 'https://api.dragon-azul.dev';
 
 export type ReconcileSkipReason =
   | 'provider_unavailable'
+  | 'platform_unavailable'
   | 'connection_unavailable'
   | 'platform_not_supported'
   | 'encryption_unavailable'
@@ -129,14 +130,28 @@ export class ReconcileStreamSubscriptionsUseCase {
       return { status: 'skipped', reason: 'app_token_unavailable' };
     }
 
-    const summary = await manager.reconcile({
-      providerId: provider.id,
-      clientId: provider.clientId,
-      appAccessToken,
-      broadcasterUserId: connection.externalChannelId,
-      callbackUrl,
-      webhookSecret,
-    });
+    let summary: ReconcileSummary;
+    try {
+      summary = await manager.reconcile({
+        providerId: provider.id,
+        clientId: provider.clientId,
+        appAccessToken,
+        broadcasterUserId: connection.externalChannelId,
+        callbackUrl,
+        webhookSecret,
+      });
+    } catch (error) {
+      // A platform error (403, 5xx, timeout) is a degraded platform, never a
+      // thrown exception on the webhook path (A4): the caller answers its
+      // contract and the next pass retries.
+      this.logger.warn(
+        `streaming.subscription.reconcile_failed (${platform}, platform)`,
+      );
+      void error;
+      await this.markDegraded(platform, connection);
+
+      return { status: 'skipped', reason: 'platform_unavailable' };
+    }
     this.logger.log(
       `streaming.subscription.reconciled (${platform}: created ${summary.created}, deleted ${summary.deleted}, unchanged ${summary.unchanged}, failed ${summary.failed})`,
     );

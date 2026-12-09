@@ -18,6 +18,10 @@ import { eventToFeedJson } from '../../domain/stream-event';
 import { OverlayFeedTokenGuard } from '../guards/overlay-feed-token.guard';
 import { GetStreamingStatusUseCase } from '../../application/use-cases/get-streaming-status.use-case';
 import {
+  applyFeedCorsAllowList,
+  feedAllowedOrigins,
+} from '../services/stream-feed-request.hook';
+import {
   FeedQueueItem,
   FeedStatusFrame,
   StreamEventPublisher,
@@ -26,7 +30,8 @@ import {
 const DEFAULT_RETRY_MS = 3000;
 const DEFAULT_HEARTBEAT_SECONDS = 15;
 const DEFAULT_MAX_CLIENTS = 8;
-const DEFAULT_ALLOWED_ORIGINS = 'https://overlay.dragon-azul.dev';
+/** The heartbeat timer may fire a hair early; never skip that tick. */
+const HEARTBEAT_TOLERANCE_MS = 100;
 
 interface FeedRequest extends FastifyRequest {
   headers: Record<string, string | string[] | undefined>;
@@ -77,6 +82,11 @@ export class StreamFeedController {
       DEFAULT_MAX_CLIENTS,
     );
     if (snapshot.clients >= maxClients) {
+      applyFeedCorsAllowList(
+        reply,
+        this.header(request, 'origin'),
+        feedAllowedOrigins(this.config),
+      );
       throw new HttpException(
         { status: 'error', reason: 'too_many_clients' },
         HttpStatus.TOO_MANY_REQUESTS,
@@ -91,12 +101,15 @@ export class StreamFeedController {
     const raw = reply.raw;
     let lastWriteAt = Date.now();
     let closed = false;
-    const write = (chunk: string): void => {
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    /** Returns false when the socket asked us to wait before writing more. */
+    const write = (chunk: string): boolean => {
       if (closed) {
-        return;
+        return true;
       }
       lastWriteAt = Date.now();
-      raw.write(chunk);
+
+      return raw.write(chunk);
     };
     const frame = (event: string, data: unknown): string =>
       `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -105,32 +118,41 @@ export class StreamFeedController {
         'STREAM_FEED_HEARTBEAT_SECONDS',
         DEFAULT_HEARTBEAT_SECONDS,
       ) * 1000;
-    const heartbeat = setInterval(() => {
-      if (Date.now() - lastWriteAt < heartbeatMs) {
-        return;
-      }
-      const head = this.publisher.snapshot();
-      write(
-        frame('heartbeat', {
-          at: new Date().toISOString(),
-          epoch: head.epoch,
-          seq: head.head,
-          clients: head.clients,
-        }),
-      );
-    }, heartbeatMs);
+    const startHeartbeat = (): void => {
+      heartbeat = setInterval(() => {
+        // Tolerance: a timer tick can land a hair before the interval, and a
+        // slow opening write must not shift the first heartbeat by a full
+        // interval (AC 1.2).
+        if (Date.now() - lastWriteAt < heartbeatMs - HEARTBEAT_TOLERANCE_MS) {
+          return;
+        }
+        const head = this.publisher.snapshot();
+        write(
+          frame('heartbeat', {
+            at: new Date().toISOString(),
+            epoch: head.epoch,
+            seq: head.head,
+            clients: head.clients,
+          }),
+        );
+      }, heartbeatMs);
+    };
     const cleanup = (): void => {
       if (closed) {
         return;
       }
       closed = true;
-      clearInterval(heartbeat);
+      if (heartbeat !== undefined) {
+        clearInterval(heartbeat);
+      }
       subscription.close();
       raw.end();
     };
     raw.once('close', () => {
       closed = true;
-      clearInterval(heartbeat);
+      if (heartbeat !== undefined) {
+        clearInterval(heartbeat);
+      }
       subscription.close();
     });
     raw.once('error', cleanup);
@@ -156,11 +178,22 @@ export class StreamFeedController {
         }),
       );
     }
+    // Arm the silence timer once the opening frames are actually written, so a
+    // slow status read cannot push the first heartbeat a full interval late.
+    lastWriteAt = Date.now();
+    startHeartbeat();
 
     try {
       for await (const items of subscription.batches()) {
+        let drained = true;
         for (const item of items) {
-          this.writeItem(write, frame, item);
+          drained = this.writeItem(write, frame, item);
+          if (!drained) {
+            // The socket buffer is full: stop draining so the publisher's
+            // bounded queue applies (chat drop-oldest, alert => slow consumer).
+            await this.waitForDrain(raw, () => closed);
+            drained = true;
+          }
         }
         if (subscription.isSlowConsumer()) {
           write(frame('status', { slow_consumer: true }));
@@ -209,33 +242,47 @@ export class StreamFeedController {
   }
 
   private writeItem(
-    write: (chunk: string) => void,
+    write: (chunk: string) => boolean,
     frame: (event: string, data: unknown) => string,
     item: FeedQueueItem,
-  ): void {
+  ): boolean {
     if (item.kind === 'status') {
-      write(frame('status', item.status));
-
-      return;
+      return write(frame('status', item.status));
     }
-    write(
+
+    return write(
       `id: ${item.record.id}\n${frame(item.record.kind, eventToFeedJson(item.record.event))}`,
     );
+  }
+
+  /** Resolves when the socket can take more, or as soon as the client is gone. */
+  private waitForDrain(
+    raw: FastifyReply['raw'],
+    isClosed: () => boolean,
+  ): Promise<void> {
+    if (isClosed()) {
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => {
+      const done = (): void => {
+        raw.off('drain', done);
+        raw.off('close', done);
+        raw.off('error', done);
+        resolve();
+      };
+      raw.once('drain', done);
+      raw.once('close', done);
+      raw.once('error', done);
+    });
   }
 
   private allowedOrigin(origin: string | undefined): string | null {
     if (origin === undefined) {
       return null;
     }
-    const allowed = (
-      this.config.get<string>('STREAM_FEED_ALLOWED_ORIGINS') ??
-      DEFAULT_ALLOWED_ORIGINS
-    )
-      .split(',')
-      .map((entry) => entry.trim())
-      .filter((entry) => entry !== '');
 
-    return allowed.includes(origin) ? origin : null;
+    return feedAllowedOrigins(this.config).includes(origin) ? origin : null;
   }
 
   private intSetting(name: string, fallback: number): number {

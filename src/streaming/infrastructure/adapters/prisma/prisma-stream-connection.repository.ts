@@ -116,6 +116,23 @@ export class PrismaStreamConnectionRepository implements StreamConnectionReposit
     return this.mapToDomain(raw);
   }
 
+  async revoke(id: string): Promise<StreamConnection> {
+    // The ciphertext is replaced, not deleted: the grant can never decrypt
+    // again, and the column stays non-null for the schema.
+    const raw = await this.prisma.streamConnection.update({
+      where: { id },
+      data: {
+        state: 'REVOKED',
+        accessTokenCipher: 'revoked',
+        refreshTokenCipher: null,
+        codeVerifierCipher: null,
+        lastError: null,
+      },
+    });
+
+    return this.mapToDomain(raw);
+  }
+
   async deleteById(id: string): Promise<boolean> {
     const result = await this.prisma.streamConnection.deleteMany({
       where: { id },

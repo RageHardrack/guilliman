@@ -188,6 +188,13 @@ export class RefreshStreamCredentialUseCase {
       return this.degrade(connection, reason);
     }
 
+    if (tokens.refreshToken === null && client.rotatesRefreshToken) {
+      // Twitch always rotates: without a new refresh token the grant did not
+      // renew, so the connection needs a new consent instead of a silent reuse
+      // of a token the platform may already consider spent.
+      return this.degrade(connection, 'reconnect_required');
+    }
+
     const accessTokenCipher = this.cipher.encrypt(tokens.accessToken, {
       platform: provider.platform,
       purpose: 'access_token',

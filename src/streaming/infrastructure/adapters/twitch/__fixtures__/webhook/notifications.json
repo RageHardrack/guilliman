@@ -1,0 +1,347 @@
+{
+  "chat-message": {
+    "subscription": {
+      "id": "sub-chat-message",
+      "status": "enabled",
+      "type": "channel.chat.message",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "chatter_user_id": "4242",
+      "chatter_user_login": "lurker",
+      "chatter_user_name": "Lurker",
+      "color": "#1E90FF",
+      "badges": [
+        { "set_id": "subscriber", "id": "12", "info": "" },
+        { "set_id": "moderator", "id": "1", "info": "" }
+      ],
+      "message_id": "abc-123",
+      "message": {
+        "text": "hola Kappa",
+        "fragments": [
+          { "type": "text", "text": "hola " },
+          {
+            "type": "emote",
+            "text": "Kappa",
+            "emote": {
+              "id": "25",
+              "emote_set_id": "0",
+              "owner_id": "0",
+              "format": ["static"]
+            }
+          }
+        ]
+      },
+      "message_type": "text",
+      "reply": {
+        "parent_message_id": "abc-100",
+        "parent_user_id": "7",
+        "parent_user_login": "mod",
+        "thread_message_id": "abc-100",
+        "thread_user_login": "mod"
+      },
+      "channel_points_custom_reward_id": null
+    }
+  },
+  "chat-message-cheer": {
+    "subscription": {
+      "id": "sub-chat-message",
+      "status": "enabled",
+      "type": "channel.chat.message",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "chatter_user_id": "4242",
+      "chatter_user_login": "lurker",
+      "chatter_user_name": "Lurker",
+      "color": null,
+      "badges": [],
+      "message_id": "cheer-1",
+      "message": {
+        "text": "Cheer500 nice",
+        "fragments": [{ "type": "text", "text": "Cheer500 nice" }]
+      },
+      "message_type": "text",
+      "cheer": { "bits": 500 },
+      "reply": null,
+      "channel_points_custom_reward_id": null
+    }
+  },
+  "chat-notification-sub": {
+    "subscription": {
+      "id": "sub-chat-notification",
+      "status": "enabled",
+      "type": "channel.chat.notification",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "chatter_user_id": "4242",
+      "chatter_user_login": "lurker",
+      "chatter_user_name": "Lurker",
+      "notice_type": "sub",
+      "sub": { "sub_tier": "2000", "is_prime": false, "duration_months": 1 }
+    }
+  },
+  "chat-notification-resub": {
+    "subscription": {
+      "id": "sub-chat-notification",
+      "status": "enabled",
+      "type": "channel.chat.notification",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "chatter_user_id": "4242",
+      "chatter_user_login": "lurker",
+      "chatter_user_name": "Lurker",
+      "notice_type": "resub",
+      "resub": {
+        "cumulative_months": 14,
+        "duration_months": 1,
+        "streak_months": 3,
+        "sub_tier": "1000",
+        "is_prime": false,
+        "is_gifted": false,
+        "message": {
+          "text": "gracias por el apoyo",
+          "emotes": [{ "id": "25", "name": "Kappa", "begin": 0, "end": 5 }]
+        }
+      }
+    }
+  },
+  "chat-notification-sub-gift": {
+    "subscription": {
+      "id": "sub-chat-notification",
+      "status": "enabled",
+      "type": "channel.chat.notification",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "chatter_user_id": "4242",
+      "chatter_user_login": "lurker",
+      "chatter_user_name": "Lurker",
+      "notice_type": "sub_gift",
+      "sub_gift": {
+        "duration_months": 1,
+        "cumulative_total": 5,
+        "recipient_user_id": "9",
+        "recipient_user_login": "giftee",
+        "recipient_user_name": "Giftee",
+        "community_gift_id": null
+      }
+    }
+  },
+  "chat-notification-community-sub-gift": {
+    "subscription": {
+      "id": "sub-chat-notification",
+      "status": "enabled",
+      "type": "channel.chat.notification",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "chatter_user_id": "4242",
+      "chatter_user_login": "lurker",
+      "chatter_user_name": "Lurker",
+      "notice_type": "community_sub_gift",
+      "community_sub_gift": {
+        "id": "cg-1",
+        "total": 5,
+        "cumulative_total": 20,
+        "level": "1000"
+      }
+    }
+  },
+  "chat-notification-raid": {
+    "subscription": {
+      "id": "sub-chat-notification",
+      "status": "enabled",
+      "type": "channel.chat.notification",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "chatter_user_id": "777",
+      "chatter_user_login": "raider",
+      "chatter_user_name": "Raider",
+      "notice_type": "raid",
+      "raid": {
+        "user_id": "777",
+        "user_login": "raider",
+        "user_name": "Raider",
+        "viewer_count": 55,
+        "profile_image_url": "https://example.test/avatar.png"
+      }
+    }
+  },
+  "chat-notification-announcement": {
+    "subscription": {
+      "id": "sub-chat-notification",
+      "status": "enabled",
+      "type": "channel.chat.notification",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "broadcaster_user_id": "12345",
+      "chatter_user_id": "4242",
+      "chatter_user_login": "lurker",
+      "chatter_user_name": "Lurker",
+      "notice_type": "announcement",
+      "announcement": { "color": "primary", "message": "hola a todos" }
+    }
+  },
+  "follow": {
+    "subscription": {
+      "id": "sub-follow",
+      "status": "enabled",
+      "type": "channel.follow",
+      "version": "2",
+      "condition": {
+        "broadcaster_user_id": "12345",
+        "moderator_user_id": "12345"
+      },
+      "cost": 0
+    },
+    "event": {
+      "user_id": "4242",
+      "user_login": "lurker",
+      "user_name": "Lurker",
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "followed_at": "2026-12-09T23:05:00Z"
+    }
+  },
+  "subscribe": {
+    "subscription": {
+      "id": "sub-subscribe",
+      "status": "enabled",
+      "type": "channel.subscribe",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "user_id": "4242",
+      "user_login": "lurker",
+      "user_name": "Lurker",
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "tier": "2000",
+      "is_gift": false
+    }
+  },
+  "subscription-gift": {
+    "subscription": {
+      "id": "sub-subscription-gift",
+      "status": "enabled",
+      "type": "channel.subscription.gift",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "user_id": "4242",
+      "user_login": "lurker",
+      "user_name": "Lurker",
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "total": 5,
+      "tier": "1000",
+      "cumulative_total": 20,
+      "is_anonymous": false
+    }
+  },
+  "subscription-message": {
+    "subscription": {
+      "id": "sub-subscription-message",
+      "status": "enabled",
+      "type": "channel.subscription.message",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "user_id": "4242",
+      "user_login": "lurker",
+      "user_name": "Lurker",
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "tier": "1000",
+      "message": { "text": "14 meses!" },
+      "cumulative_months": 14,
+      "streak_months": 3,
+      "duration_months": 1,
+      "is_gift": false
+    }
+  },
+  "cheer": {
+    "subscription": {
+      "id": "sub-cheer",
+      "status": "enabled",
+      "type": "channel.cheer",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "is_anonymous": false,
+      "user_id": "4242",
+      "user_login": "lurker",
+      "user_name": "Lurker",
+      "broadcaster_user_id": "12345",
+      "broadcaster_user_login": "hardrack",
+      "broadcaster_user_name": "Hardrack",
+      "message": "Cheer500 nice",
+      "bits": 500
+    }
+  },
+  "raid": {
+    "subscription": {
+      "id": "sub-raid",
+      "status": "enabled",
+      "type": "channel.raid",
+      "version": "1",
+      "condition": { "to_broadcaster_user_id": "12345" },
+      "cost": 0
+    },
+    "event": {
+      "from_broadcaster_user_id": "777",
+      "from_broadcaster_user_login": "raider",
+      "from_broadcaster_user_name": "Raider",
+      "to_broadcaster_user_id": "12345",
+      "to_broadcaster_user_login": "hardrack",
+      "to_broadcaster_user_name": "Hardrack",
+      "viewers": 55
+    }
+  }
+}

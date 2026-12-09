@@ -48,5 +48,10 @@ export abstract class StreamConnectionRepository {
     state: StreamConnectionState,
     lastError: string | null,
   ): Promise<StreamConnection>;
+  /**
+   * Revokes a connection and wipes both token ciphertexts, so a stolen dump
+   * cannot revive the grant (`DELETE /streaming/connections/:platform`).
+   */
+  abstract revoke(id: string): Promise<StreamConnection>;
   abstract deleteById(id: string): Promise<boolean>;
 }

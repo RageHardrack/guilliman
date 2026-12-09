@@ -2,30 +2,50 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 
+import { ActHoldGate } from './application/services/act-hold-gate';
+import { StreamSource } from './application/ports/stream-source.port';
 import { OAuthStateStore } from './application/services/oauth-state.store';
 import { PrismaModule } from '../infrastructure/database/prisma/prisma.module';
 import { StreamOAuthClient } from './application/ports/stream-oauth-client.port';
 import { StreamSecretCipher } from './application/ports/stream-secret-cipher.port';
 import { InMemoryDedupeStore } from './application/services/in-memory-dedupe.store';
+import { TwitchApiClient } from './infrastructure/adapters/twitch/twitch-api.client';
 import { StreamEventDedupeStore } from './application/ports/stream-event-dedupe.port';
+import { StreamEventPublisher } from './application/ports/stream-event-publisher.port';
+import { StreamEventNormalizer } from './application/ports/stream-event-normalizer.port';
 import { TwitchOAuthClient } from './infrastructure/adapters/twitch/twitch-oauth.client';
+import { StreamSubscriptionManager } from './application/ports/subscription-manager.port';
+import { TwitchStreamSource } from './infrastructure/adapters/twitch/twitch-stream-source';
 import {
   STREAM_DEDUPE_MAX_ENTRIES,
   STREAM_DEDUPE_TTL_SECONDS,
 } from './domain/dedupe';
 import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
+import { IngestStreamEventUseCase } from './application/use-cases/ingest-stream-event.use-case';
+import { TwitchEventNormalizer } from './infrastructure/adapters/twitch/twitch-event-normalizer';
+import { TwitchWebhookVerifier } from './infrastructure/adapters/twitch/twitch-webhook.verifier';
+import { TwitchWebhookController } from './infrastructure/controllers/twitch-webhook.controller';
 import { StreamConnectionRepository } from './application/ports/stream-connection.repository.port';
 import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
+import { DeleteStreamProviderUseCase } from './application/use-cases/delete-stream-provider.use-case';
 import { UpdateStreamProviderUseCase } from './application/use-cases/update-stream-provider.use-case';
+import { StreamSubscriptionRepository } from './application/ports/stream-subscription.repository.port';
+import { TwitchEventSubSignatureGuard } from './infrastructure/guards/twitch-eventsub-signature.guard';
 import { ConnectStreamPlatformUseCase } from './application/use-cases/connect-stream-platform.use-case';
 import { AesGcmStreamSecretCipher } from './infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
 import { StreamConnectionsController } from './infrastructure/controllers/stream-connections.controller';
 import { RegisterStreamProviderUseCase } from './application/use-cases/register-stream-provider.use-case';
+import { RevokeStreamConnectionUseCase } from './application/use-cases/revoke-stream-connection.use-case';
+import { NoopStreamEventPublisher } from './infrastructure/adapters/in-memory/noop-stream-event.publisher';
 import { RefreshStreamCredentialUseCase } from './application/use-cases/refresh-stream-credential.use-case';
 import { StreamOAuthCallbackController } from './infrastructure/controllers/stream-oauth-callback.controller';
 import { StreamCredentialValidationCronService } from './infrastructure/jobs/stream-credential-validation.cron';
+import { StreamSubscriptionReconcileCronService } from './infrastructure/jobs/stream-subscription-reconcile.cron';
 import { PrismaStreamProviderRepository } from './infrastructure/adapters/prisma/prisma-stream-provider.repository';
+import { ReconcileStreamSubscriptionsUseCase } from './application/use-cases/reconcile-stream-subscriptions.use-case';
 import { PrismaStreamConnectionRepository } from './infrastructure/adapters/prisma/prisma-stream-connection.repository';
+import { TwitchEventSubSubscriptionManager } from './infrastructure/adapters/twitch/twitch-eventsub-subscription.manager';
+import { PrismaStreamSubscriptionRepository } from './infrastructure/adapters/prisma/prisma-stream-subscription.repository';
 
 /**
  * `STREAM_*` names are read lazily, the house pattern: there is still no env
@@ -45,17 +65,16 @@ function readPositiveInt(
 
 /**
  * The stream hub module (S1, S2). Phase 1 builds it in tasks G1–G6. This
- * revision registers the provider registry (G2) and the connect flow (G3): the
- * cipher, both Prisma repositories, the OAuth state store, the Twitch OAuth
- * client, the connect and refresh use cases, the credential validation cron and
- * their admin controllers.
+ * revision adds the Twitch adapter (G4): the signature verifier and its guard,
+ * the webhook controller and the ingest pipeline, the normalizer, the Helix
+ * subscription manager with its reconcile pass, and the provider/connection
+ * deletion endpoints.
  *
- * `StreamOAuthClient` resolves to the array of platform clients, so Phase 2
- * (YouTube) and Phase 3 (Kick) add one class each without touching the use
- * cases. The cipher and the
- * OAuth clients are built lazily, so a deployment without
- * `STREAM_TOKEN_ENCRYPTION_KEY` boots with one warning and a registry that fails
- * closed with `503` (R6, R10).
+ * Every platform-specific part is an array entry behind a port
+ * (`StreamOAuthClient`, `StreamEventNormalizer`, `StreamSubscriptionManager`,
+ * `StreamSource`), so Phase 2 and Phase 3 add one class each. The publisher is
+ * the temporary no-op adapter: the feed task replaces that one provider with the
+ * real buffer, and nothing else changes.
  */
 @Module({
   imports: [PrismaModule, ScheduleModule.forRoot()],
@@ -63,6 +82,7 @@ function readPositiveInt(
     StreamProvidersController,
     StreamConnectionsController,
     StreamOAuthCallbackController,
+    TwitchWebhookController,
   ],
   providers: [
     {
@@ -98,30 +118,108 @@ function readPositiveInt(
       useClass: PrismaStreamConnectionRepository,
     },
     {
+      provide: StreamSubscriptionRepository,
+      useClass: PrismaStreamSubscriptionRepository,
+    },
+    {
       // One array entry per platform. `multi: true` is silently ignored by
       // @nestjs/core 11.2.3 (no multi-provider support), so the list is built
       // explicitly: still typed, still additive, no string registry to drift.
       provide: StreamOAuthClient,
       useFactory: (): StreamOAuthClient[] => [new TwitchOAuthClient()],
     },
+    {
+      provide: StreamEventNormalizer,
+      useFactory: (): StreamEventNormalizer[] => [new TwitchEventNormalizer()],
+    },
+    TwitchApiClient,
+    {
+      provide: StreamSubscriptionManager,
+      useFactory: (
+        api: TwitchApiClient,
+        subscriptions: StreamSubscriptionRepository,
+      ): StreamSubscriptionManager[] => [
+        new TwitchEventSubSubscriptionManager({ api, subscriptions }),
+      ],
+      inject: [TwitchApiClient, StreamSubscriptionRepository],
+    },
+    {
+      provide: TwitchWebhookVerifier,
+      useFactory: (
+        providers: StreamProviderRepository,
+        cipher: StreamSecretCipher,
+        config: ConfigService,
+      ) => new TwitchWebhookVerifier({ providers, cipher, config }),
+      inject: [StreamProviderRepository, StreamSecretCipher, ConfigService],
+    },
+    {
+      provide: StreamEventPublisher,
+      useClass: NoopStreamEventPublisher,
+    },
+    {
+      provide: ActHoldGate,
+      useFactory: (config: ConfigService, publisher: StreamEventPublisher) =>
+        new ActHoldGate({
+          holdMs: readPositiveInt(config, 'STREAM_ACT_HOLD_MS', 1000),
+          ledgerTtlMs:
+            readPositiveInt(config, 'STREAM_ACT_LEDGER_TTL_SECONDS', 60) * 1000,
+          onLatePublish: (event) => {
+            publisher.publish(event);
+          },
+        }),
+      inject: [ConfigService, StreamEventPublisher],
+    },
     OAuthStateStore,
     RegisterStreamProviderUseCase,
     UpdateStreamProviderUseCase,
     ConnectStreamPlatformUseCase,
     RefreshStreamCredentialUseCase,
+    ReconcileStreamSubscriptionsUseCase,
+    DeleteStreamProviderUseCase,
+    RevokeStreamConnectionUseCase,
+    IngestStreamEventUseCase,
+    TwitchEventSubSignatureGuard,
+    {
+      provide: StreamSource,
+      useFactory: (
+        verifier: TwitchWebhookVerifier,
+        ingest: IngestStreamEventUseCase,
+        reconcile: ReconcileStreamSubscriptionsUseCase,
+        subscriptions: StreamSubscriptionRepository,
+      ): StreamSource[] => [
+        new TwitchStreamSource({ verifier, ingest, reconcile, subscriptions }),
+      ],
+      inject: [
+        TwitchWebhookVerifier,
+        IngestStreamEventUseCase,
+        ReconcileStreamSubscriptionsUseCase,
+        StreamSubscriptionRepository,
+      ],
+    },
     StreamCredentialValidationCronService,
+    StreamSubscriptionReconcileCronService,
   ],
   exports: [
     StreamEventDedupeStore,
     StreamSecretCipher,
     StreamProviderRepository,
     StreamConnectionRepository,
+    StreamSubscriptionRepository,
     StreamOAuthClient,
+    StreamEventNormalizer,
+    StreamSubscriptionManager,
+    StreamSource,
+    StreamEventPublisher,
+    ActHoldGate,
     OAuthStateStore,
     RegisterStreamProviderUseCase,
     UpdateStreamProviderUseCase,
     ConnectStreamPlatformUseCase,
     RefreshStreamCredentialUseCase,
+    ReconcileStreamSubscriptionsUseCase,
+    DeleteStreamProviderUseCase,
+    RevokeStreamConnectionUseCase,
+    IngestStreamEventUseCase,
   ],
 })
 export class StreamingModule {}

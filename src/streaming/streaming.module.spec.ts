@@ -12,6 +12,7 @@ import { InMemoryDedupeStore } from './application/services/in-memory-dedupe.sto
 import { StreamEventDedupeStore } from './application/ports/stream-event-dedupe.port';
 import { TwitchOAuthClient } from './infrastructure/adapters/twitch/twitch-oauth.client';
 import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
+import { TwitchWebhookController } from './infrastructure/controllers/twitch-webhook.controller';
 import { StreamConnectionRepository } from './application/ports/stream-connection.repository.port';
 import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
 import { ConnectStreamPlatformUseCase } from './application/use-cases/connect-stream-platform.use-case';
@@ -137,6 +138,7 @@ describe('StreamingModule wiring', () => {
       StreamProvidersController,
       StreamConnectionsController,
       StreamOAuthCallbackController,
+      TwitchWebhookController,
     ]);
     expect(moduleRef.get(StreamProvidersController)).toBeInstanceOf(
       StreamProvidersController,

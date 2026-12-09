@@ -91,6 +91,12 @@ export abstract class StreamOAuthClient {
   /** The scopes Phase 1 requests on the consent screen. */
   abstract readonly scopes: readonly string[];
   abstract readonly pkce: OAuthPkceMode;
+  /**
+   * Does the platform mint a new refresh token on every refresh? Twitch does
+   * ("refresh tokens may change"), so a response without one means the grant
+   * did not renew and the owner has to reconnect.
+   */
+  abstract readonly rotatesRefreshToken: boolean;
 
   abstract authorizationUrl(
     request: OAuthAuthorizeRequest,

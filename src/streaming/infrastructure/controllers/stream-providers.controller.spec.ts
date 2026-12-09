@@ -16,6 +16,7 @@ import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { StreamProvider } from '../../domain/stream-provider';
 import { StreamProvidersController } from './stream-providers.controller';
 import { StreamProviderRepository } from '../../application/ports/stream-provider.repository.port';
+import { DeleteStreamProviderUseCase } from '../../application/use-cases/delete-stream-provider.use-case';
 import { UpdateStreamProviderUseCase } from '../../application/use-cases/update-stream-provider.use-case';
 import { ConnectStreamPlatformUseCase } from '../../application/use-cases/connect-stream-platform.use-case';
 import {
@@ -61,6 +62,12 @@ const buildController = (
   const updateUseCase = {
     execute: vi.fn(options.update ?? (async () => provider)),
   } as unknown as UpdateStreamProviderUseCase;
+  const deleteUseCase = {
+    execute: vi.fn(async () => ({
+      status: 'deleted' as const,
+      subscriptionsRemoved: 8,
+    })),
+  } as unknown as DeleteStreamProviderUseCase;
   const connectUseCase = {
     authorize: vi.fn(
       options.authorize ??
@@ -92,11 +99,13 @@ const buildController = (
     registerUseCase,
     updateUseCase,
     connectUseCase,
+    deleteUseCase,
     repository,
     controller: new StreamProvidersController(
       registerUseCase,
       updateUseCase,
       connectUseCase,
+      deleteUseCase,
       repository,
       config,
     ),
@@ -320,5 +329,16 @@ describe('StreamProvidersController authorize surface (acceptance 1.5)', () => {
     expect(body.authorizeUrl).toContain(
       'https://id.twitch.tv/oauth2/authorize',
     );
+  });
+});
+
+describe('StreamProvidersController deletion surface (acceptance 1.4)', () => {
+  it('answers the deleted body with the removed subscription count', async () => {
+    const { controller, deleteUseCase } = buildController();
+
+    const body = await controller.remove('twitch');
+
+    expect(deleteUseCase.execute).toHaveBeenCalledWith('twitch');
+    expect(body).toEqual({ status: 'deleted', subscriptionsRemoved: 8 });
   });
 });

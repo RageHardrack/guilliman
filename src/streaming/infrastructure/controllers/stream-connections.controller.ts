@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, Param, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -17,6 +17,7 @@ import {
   StreamConnectionView,
   toStreamConnectionView,
 } from '../dtos/stream-connection-view.dto';
+import { RevokeStreamConnectionUseCase } from '../../application/use-cases/revoke-stream-connection.use-case';
 
 /**
  * The read surface of the connect flow (S7): which platforms are connected, in
@@ -32,6 +33,7 @@ export class StreamConnectionsController {
   constructor(
     private readonly providers: StreamProviderRepository,
     private readonly connections: StreamConnectionRepository,
+    private readonly revokeUseCase: RevokeStreamConnectionUseCase,
   ) {}
 
   @Get()
@@ -54,5 +56,17 @@ export class StreamConnectionsController {
     }
 
     return views;
+  }
+
+  @Delete(':platform')
+  @ApiOperation({ summary: 'Revocar la conexión de una plataforma (Admin)' })
+  @ApiResponse({
+    status: 200,
+    description: "{ status: 'revoked' } con los tokens borrados",
+  })
+  @ApiResponse({ status: 400, description: 'Plataforma desconocida' })
+  @ApiResponse({ status: 404, description: 'No hay conexión que revocar' })
+  async revoke(@Param('platform') platform: string) {
+    return this.revokeUseCase.execute(platform);
   }
 }

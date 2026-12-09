@@ -48,6 +48,18 @@ export interface VerifiedWebhook {
   readonly messageType: string;
 }
 
+/**
+ * Raised by `verifyWebhook` when the envelope is not authentic. It carries the
+ * verifier's reason only, so the guard on top answers `401` without any payload
+ * detail; there is no "allow unsigned" mode on an inbound stream route.
+ */
+export class StreamWebhookRejectedError extends Error {
+  constructor(readonly reason: string) {
+    super(`stream_webhook_rejected:${reason}`);
+    this.name = 'StreamWebhookRejectedError';
+  }
+}
+
 /** Mirrors the webhook answer bodies of the spec. */
 export type IngestResult =
   | { readonly status: 'processed' }

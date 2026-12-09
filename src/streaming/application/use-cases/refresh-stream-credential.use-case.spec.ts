@@ -54,6 +54,7 @@ const buildClient = (
   platform: 'twitch',
   scopes: ['user:read:chat'],
   pkce: 'none',
+  rotatesRefreshToken: true,
   authorizationUrl: vi.fn(),
   exchangeCode: vi.fn(),
   refreshToken: vi.fn().mockResolvedValue({
@@ -222,6 +223,52 @@ describe('RefreshStreamCredentialUseCase (acceptance 1.13)', () => {
       'invalid_grant',
     );
     expect(rotateTokens).not.toHaveBeenCalled();
+  });
+
+  it('degrades with reconnect_required when a rotating platform returns no refresh token', async () => {
+    const noRotation = buildClient({
+      refreshToken: vi.fn().mockResolvedValue({
+        accessToken: 'shh-rotated-access',
+        refreshToken: null,
+        expiresAt: new Date(NOW.getTime() + 4 * 3600 * 1000),
+        scopes: ['user:read:chat'],
+      }),
+    });
+    const { useCase, markState, rotateTokens } = buildUseCase({
+      clients: [noRotation],
+    });
+
+    const result = await useCase.refresh(connection());
+
+    expect(result.state).toBe('DEGRADED');
+    expect(markState).toHaveBeenCalledWith(
+      'connection-1',
+      'DEGRADED',
+      'reconnect_required',
+    );
+    expect(rotateTokens).not.toHaveBeenCalled();
+  });
+
+  it('keeps the stored refresh token for a platform that does not rotate it', async () => {
+    const staticToken = buildClient({
+      rotatesRefreshToken: false,
+      refreshToken: vi.fn().mockResolvedValue({
+        accessToken: 'shh-rotated-access',
+        refreshToken: null,
+        expiresAt: new Date(NOW.getTime() + 4 * 3600 * 1000),
+        scopes: ['user:read:chat'],
+      }),
+    });
+    const current = connection();
+    const { useCase, rotateTokens } = buildUseCase({ clients: [staticToken] });
+
+    const result = await useCase.refresh(current);
+
+    expect(result.state).toBe('ACTIVE');
+    expect(
+      (rotateTokens.mock.calls[0][0] as { refreshTokenCipher: string | null })
+        .refreshTokenCipher,
+    ).toBe(current.refreshTokenCipher);
   });
 
   it('marks the connection degraded when the platform is unreachable', async () => {

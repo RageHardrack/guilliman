@@ -70,6 +70,7 @@ export class TwitchOAuthClient extends StreamOAuthClient {
   readonly platform: Platform = 'twitch';
   readonly scopes: readonly string[] = TWITCH_USER_SCOPES;
   readonly pkce = 'none' as const;
+  readonly rotatesRefreshToken = true;
 
   private readonly appTokens = new Map<
     string,

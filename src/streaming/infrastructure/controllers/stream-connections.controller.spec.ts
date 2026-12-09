@@ -15,6 +15,7 @@ import { StreamOAuthCallbackController } from './stream-oauth-callback.controlle
 import { StreamProviderRepository } from '../../application/ports/stream-provider.repository.port';
 import { StreamConnectionRepository } from '../../application/ports/stream-connection.repository.port';
 import { ConnectStreamPlatformUseCase } from '../../application/use-cases/connect-stream-platform.use-case';
+import { RevokeStreamConnectionUseCase } from '../../application/use-cases/revoke-stream-connection.use-case';
 
 const provider = new StreamProvider({
   id: 'provider-1',
@@ -66,13 +67,22 @@ const buildConnectionsController = (
     upsert: vi.fn(),
     rotateTokens: vi.fn(),
     markState: vi.fn(),
+    revoke: vi.fn(),
     deleteById: vi.fn(),
   } as unknown as StreamConnectionRepository;
+  const revokeUseCase = {
+    execute: vi.fn(async () => ({ status: 'revoked' as const })),
+  } as unknown as RevokeStreamConnectionUseCase;
 
   return {
     providers,
     connections,
-    controller: new StreamConnectionsController(providers, connections),
+    revokeUseCase,
+    controller: new StreamConnectionsController(
+      providers,
+      connections,
+      revokeUseCase,
+    ),
   };
 };
 
@@ -226,5 +236,16 @@ describe('RolesGuard on the connections surface', () => {
     expect(guard.canActivate(context(Role.ADMIN))).toBe(true);
     expect(guard.canActivate(context(Role.USER))).toBe(false);
     expect(guard.canActivate(context(null))).toBe(false);
+  });
+});
+
+describe('StreamConnectionsController revoke surface', () => {
+  it('revokes the connection of the requested platform', async () => {
+    const { controller, revokeUseCase } = buildConnectionsController();
+
+    const body = await controller.revoke('twitch');
+
+    expect(revokeUseCase.execute).toHaveBeenCalledWith('twitch');
+    expect(body).toEqual({ status: 'revoked' });
   });
 });

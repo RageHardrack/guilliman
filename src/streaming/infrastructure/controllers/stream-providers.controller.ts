@@ -8,6 +8,7 @@ import {
 import {
   Body,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
@@ -25,6 +26,7 @@ import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CurrentUser } from '../../../auth/current-user.decorator';
 import { deriveWebhookCallbackUrl } from '../../domain/callback-url';
 import { StreamProviderRepository } from '../../application/ports/stream-provider.repository.port';
+import { DeleteStreamProviderUseCase } from '../../application/use-cases/delete-stream-provider.use-case';
 import { UpdateStreamProviderUseCase } from '../../application/use-cases/update-stream-provider.use-case';
 import { ConnectStreamPlatformUseCase } from '../../application/use-cases/connect-stream-platform.use-case';
 import { RegisterStreamProviderUseCase } from '../../application/use-cases/register-stream-provider.use-case';
@@ -57,6 +59,7 @@ export class StreamProvidersController {
     private readonly registerUseCase: RegisterStreamProviderUseCase,
     private readonly updateUseCase: UpdateStreamProviderUseCase,
     private readonly connectUseCase: ConnectStreamPlatformUseCase,
+    private readonly deleteUseCase: DeleteStreamProviderUseCase,
     private readonly repository: StreamProviderRepository,
     private readonly config: ConfigService,
   ) {}
@@ -182,6 +185,20 @@ export class StreamProvidersController {
   })
   async authorize(@Param('platform') platform: string) {
     return this.connectUseCase.authorize({ platform });
+  }
+
+  @Delete(':platform')
+  @ApiOperation({
+    summary: 'Eliminar el proveedor y sus suscripciones (Admin)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: "{ status: 'deleted', subscriptionsRemoved }",
+  })
+  @ApiResponse({ status: 400, description: 'Plataforma desconocida' })
+  @ApiResponse({ status: 404, description: 'La plataforma no está registrada' })
+  async remove(@Param('platform') platform: string) {
+    return this.deleteUseCase.execute(platform);
   }
 
   private callbackUrl(platform: Platform): string | null {

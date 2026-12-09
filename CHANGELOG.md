@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **streaming**: the stream hub, Guilliman as the single owner of stream connectivity for the overlay. A provider registry stores each platform's client id, client secret and webhook secret AES-256-GCM encrypted under a versioned key id with `<platform>:<purpose>` AAD, written only through an `ADMIN` API that always answers masked and only ever shows a generated webhook secret once. The Twitch Authorization Code connect flow starts from `POST /streaming/providers/:platform/authorize` with a server-side, single-use, 10-minute `state` bound to the provider row; the callback exchanges the code, reads the user with `/validate` and stores both tokens encrypted. `POST /webhooks/twitch` verifies the EventSub HMAC-SHA256 signature over `message-id + timestamp + raw body` against the provider row's secret (constant-time, ±600 s skew, no unsigned mode), echoes a verification challenge verbatim as `text/plain`, marks a revocation `REVOKED` and reconciles once. A normalizer maps `channel.chat.message`, `channel.chat.notification` (sub, resub, gifts, raid), `channel.follow` v2, `channel.subscribe`, `channel.subscription.gift`, `channel.subscription.message`, `channel.cheer` and `channel.raid` into `ChatMessage`/`StreamAlert` with half-open emote offsets, badges, replies and bits as counts. `GET /streaming/feed` is an authenticated SSE stream (`retry:`, `event: status|chat|alert|heartbeat`, `<epoch>-<seq>` ids, `Last-Event-ID` resume from a bounded ring buffer with resync on a foreign epoch, heartbeat on feed silence, chat drop-oldest, alerts never dropped, `429` past the client cap) protected by revocable `ovft_` overlay tokens hashed at rest. `GET /streaming/status` reports per-platform state and feed counters; `GET /streaming/probe` is the public finite answer the blackbox and Uptime Kuma can measure. The Twitch subscription manager reconciles the eight EventSub types against Helix with an app access token at boot and on a schedule, and single-flight refresh rotates tokens atomically (`updateMany` on the previous ciphertext) with degraded states surfaced as `event: status` frames. Recorded EventSub fixtures and `bun run stream:webhook-replay` exercise the webhook path locally without a tunnel.
+- **streaming**: a scheduled reconcile now follows a successful connect and a rotated credential, so the subscription set is recreated without waiting for the next pass.
+
+### Fixed
+
+- **streaming**: the feed's first heartbeat fired after ~2× the interval when the opening status frame was slow. The silence timer is armed after the opening frames are written and tolerates 100 ms of early jitter.
+- **streaming**: the feed's drain loop ignored `raw.write()`'s backpressure, so a stalled socket buffered without bound and the per-client queue never applied. The drain now waits for `drain`, which is what makes chat drop-oldest and the slow-consumer close real.
+- **streaming**: two distinct identical Twitch acts (same viewer, same bits, same message, two deliveries) collapsed into one frame because the event id was a payload hash. Identity is now the delivery envelope id for payloads that carry none, and the act ledger pairs carriers with alerts one to one.
+- **streaming**: `ScheduleModule.forRoot()` was imported twice (exchange rates and streaming), so every `@Cron` was explored twice; the streaming module no longer imports it.
+- **streaming**: feed refusals inherited the global CORS echo. The feed's allow-list now applies to `401`/`429` as well, so a disallowed origin gets no `access-control-allow-origin`.
+- **streaming**: the feed's `?token=` carrier is stripped from the request URL before the handler or any error path runs.
+- **streaming**: a Helix failure during a revocation-triggered reconcile threw out of the webhook handler; it now degrades the connection, emits one `event: status` frame and answers `200 {status:'revoked'}`.
+- **streaming**: `POST /streaming/providers/:platform/authorize` answers `200`, the status code the spec's registry table states, instead of the POST default.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

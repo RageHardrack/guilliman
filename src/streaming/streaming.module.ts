@@ -25,12 +25,14 @@ import {
 import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
 import { StreamTokensController } from './infrastructure/controllers/stream-tokens.controller';
 import { StreamFeedBufferService } from './infrastructure/services/stream-feed-buffer.service';
+import { GetStreamingProbeUseCase } from './application/use-cases/get-streaming-probe.use-case';
 import { IngestStreamEventUseCase } from './application/use-cases/ingest-stream-event.use-case';
 import { TwitchEventNormalizer } from './infrastructure/adapters/twitch/twitch-event-normalizer';
 import { TwitchWebhookVerifier } from './infrastructure/adapters/twitch/twitch-webhook.verifier';
 import { TwitchWebhookController } from './infrastructure/controllers/twitch-webhook.controller';
 import { GetStreamingStatusUseCase } from './application/use-cases/get-streaming-status.use-case';
 import { StreamConnectionRepository } from './application/ports/stream-connection.repository.port';
+import { StreamingProbeController } from './infrastructure/controllers/streaming-probe.controller';
 import { OverlayFeedTokenRepository } from './application/ports/overlay-feed-token.repository.port';
 import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
 import { StreamingStatusController } from './infrastructure/controllers/streaming-status.controller';
@@ -101,6 +103,7 @@ function readPositiveInt(
     StreamFeedController,
     StreamTokensController,
     StreamingStatusController,
+    StreamingProbeController,
   ],
   providers: [
     {
@@ -205,6 +208,7 @@ function readPositiveInt(
     OverlayFeedTokenService,
     OverlayFeedTokenGuard,
     GetStreamingStatusUseCase,
+    GetStreamingProbeUseCase,
     {
       provide: ActHoldGate,
       useFactory: (config: ConfigService, publisher: StreamEventPublisher) =>
@@ -270,6 +274,7 @@ function readPositiveInt(
     RevokeStreamConnectionUseCase,
     IngestStreamEventUseCase,
     GetStreamingStatusUseCase,
+    GetStreamingProbeUseCase,
     OverlayFeedTokenRepository,
     OverlayFeedTokenService,
   ],

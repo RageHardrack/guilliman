@@ -67,6 +67,7 @@ function sameCondition(
  */
 export class TwitchEventSubSubscriptionManager extends StreamSubscriptionManager {
   readonly platform = 'twitch' as const;
+  readonly desiredSubscriptionCount = TWITCH_DESIRED_SUBSCRIPTIONS.length;
   private readonly api: TwitchApiClient;
   private readonly subscriptions: StreamSubscriptionRepository;
   private readonly logger: { warn(message: string): void };

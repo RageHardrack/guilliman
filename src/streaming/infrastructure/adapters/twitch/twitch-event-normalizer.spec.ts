@@ -282,3 +282,69 @@ describe('D12: both carriers of one act agree on the act key', () => {
     expect(keyOfAlert('chat-notification-raid')).toBe(keyOfAlert('raid'));
   });
 });
+
+describe('event identity: platform id when there is one, delivery id otherwise', () => {
+  it('keeps the native message id of a chat message', () => {
+    const result = normalizer().normalize(fixture('chat-message'), {
+      messageId: 'delivery-1',
+    });
+
+    expect(result.status).toBe('processed');
+    if (
+      result.status === 'processed' &&
+      isChatEvent(result.notification.event)
+    ) {
+      expect(result.notification.event.message.eventId).toBe('abc-123');
+    }
+  });
+
+  it('binds an id-less alert to the delivery it arrived in', () => {
+    const first = normalizer().normalize(fixture('cheer'), {
+      messageId: 'delivery-1',
+    });
+    const second = normalizer().normalize(fixture('cheer'), {
+      messageId: 'delivery-2',
+    });
+
+    expect(first.status === 'processed' && first.notification.event.kind).toBe(
+      'alert',
+    );
+    const firstId =
+      first.status === 'processed' && isAlertEvent(first.notification.event)
+        ? first.notification.event.alert.eventId
+        : null;
+    const secondId =
+      second.status === 'processed' && isAlertEvent(second.notification.event)
+        ? second.notification.event.alert.eventId
+        : null;
+    expect(firstId).toBe('channel.cheer:delivery-1');
+    expect(secondId).toBe('channel.cheer:delivery-2');
+    expect(firstId).not.toBe(secondId);
+  });
+
+  it('never collides for two identical payloads in two deliveries', () => {
+    const envelope = fixture('chat-notification-sub');
+    const ids = ['d-1', 'd-2', 'd-3'].map((messageId) => {
+      const result = normalizer().normalize(envelope, { messageId });
+
+      return result.status === 'processed' &&
+        isAlertEvent(result.notification.event)
+        ? result.notification.event.alert.eventId
+        : null;
+    });
+
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[0]).toBe('channel.chat.notification:d-1');
+  });
+
+  it('falls back to a stable payload hash when there is no delivery context', () => {
+    const withoutDelivery = alertOf('chat-notification-sub');
+
+    expect(withoutDelivery.eventId).toMatch(
+      /^sub-chat-notification:[0-9a-f]{16}$/,
+    );
+    expect(alertOf('chat-notification-sub').eventId).toBe(
+      withoutDelivery.eventId,
+    );
+  });
+});

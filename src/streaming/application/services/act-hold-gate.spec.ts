@@ -202,19 +202,114 @@ describe('duplicate delivery gate (D12)', () => {
     expect(published).toEqual(['late:chat']);
   });
 
-  it('treats a second held carrier of the same act as a duplicate', () => {
+  it('holds two carriers of the same act independently (two acts, not one)', () => {
+    const gate = createGate();
+
+    expect(gate.submit(chatCarrier, cheerAct)).toEqual({
+      action: 'hold',
+      actKey: 'twitch:cheer:4242:500:-',
+    });
+    expect(gate.submit(chatCarrier, cheerAct)).toEqual({
+      action: 'hold',
+      actKey: 'twitch:cheer:4242:500:-',
+    });
+    expect(gate.snapshot()).toMatchObject({
+      held: 2,
+      droppedDuplicates: 0,
+    });
+
+    // Neither act is lost while no alert supersedes them.
+    vi.advanceTimersByTime(1000);
+
+    expect(published).toEqual(['late:chat', 'late:chat']);
+    expect(gate.snapshot()).toMatchObject({ held: 0, publishedLate: 2 });
+  });
+
+  it('pairs two identical acts one to one: two alerts, zero extra chats', () => {
     const gate = createGate();
 
     gate.submit(chatCarrier, cheerAct);
+    gate.submit(chatCarrier, cheerAct);
+    expect(gate.submit(cheerAlert(500, 'evt-1'))).toEqual({
+      action: 'publish',
+    });
+    expect(gate.submit(cheerAlert(500, 'evt-2'))).toEqual({
+      action: 'publish',
+    });
+
+    vi.advanceTimersByTime(2000);
+
+    expect(published).toEqual([]);
+    expect(gate.snapshot()).toMatchObject({
+      held: 0,
+      droppedDuplicates: 2,
+      publishedLate: 0,
+    });
+  });
+
+  it('pairs two identical acts one to one when the alerts arrive first', () => {
+    const gate = createGate();
+
+    expect(gate.submit(cheerAlert(500, 'evt-1'))).toEqual({
+      action: 'publish',
+    });
+    expect(gate.submit(cheerAlert(500, 'evt-2'))).toEqual({
+      action: 'publish',
+    });
 
     expect(gate.submit(chatCarrier, cheerAct)).toEqual({
       action: 'ignore',
       reason: 'duplicate_act',
     });
-    expect(gate.snapshot()).toMatchObject({
-      held: 1,
-      droppedDuplicates: 1,
+    expect(gate.submit(chatCarrier, cheerAct)).toEqual({
+      action: 'ignore',
+      reason: 'duplicate_act',
     });
+
+    vi.advanceTimersByTime(2000);
+
+    expect(published).toEqual([]);
+    expect(gate.snapshot()).toMatchObject({
+      droppedDuplicates: 2,
+      publishedLate: 0,
+      ledgerSize: 0,
+    });
+  });
+
+  it('never loses the act of a carrier when only one alert arrives', () => {
+    const gate = createGate();
+
+    gate.submit(chatCarrier, cheerAct);
+    gate.submit(chatCarrier, cheerAct);
+    gate.submit(cheerAlert(500, 'evt-1'));
+
+    vi.advanceTimersByTime(1000);
+
+    expect(published).toEqual(['late:chat']);
+    expect(gate.snapshot()).toMatchObject({
+      droppedDuplicates: 1,
+      publishedLate: 1,
+    });
+  });
+
+  it('does not let one alert credit suppress two different carriers', () => {
+    const gate = createGate();
+
+    gate.submit(cheerAlert(500, 'evt-1'));
+    expect(gate.submit(chatCarrier, cheerAct)).toEqual({
+      action: 'ignore',
+      reason: 'duplicate_act',
+    });
+    // The second identical act has no alert: it must be held, not swallowed by
+    // the credit the first alert left behind.
+    expect(gate.submit(chatCarrier, cheerAct)).toEqual({
+      action: 'hold',
+      actKey: 'twitch:cheer:4242:500:-',
+    });
+
+    vi.advanceTimersByTime(1000);
+
+    expect(published).toEqual(['late:chat']);
   });
 
   it('keeps a tier apart from a tierless act', () => {

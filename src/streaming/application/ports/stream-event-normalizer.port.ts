@@ -9,6 +9,16 @@ export interface NormalizedStreamNotification {
   readonly act: ActDescriptor | null;
 }
 
+/**
+ * The delivery an event arrived in. Twitch reuses `Twitch-Eventsub-Message-Id`
+ * for a retry of the same delivery, so a platform payload with no event id of
+ * its own is identified by this id: two identical payloads in two deliveries are
+ * two acts, one payload redelivered is one event.
+ */
+export interface NormalizationDelivery {
+  readonly messageId: string;
+}
+
 export type NormalizationResult =
   | {
       readonly status: 'processed';
@@ -26,5 +36,8 @@ export type NormalizationResult =
  */
 export abstract class StreamEventNormalizer {
   abstract readonly platform: Platform;
-  abstract normalize(envelope: unknown): NormalizationResult;
+  abstract normalize(
+    envelope: unknown,
+    delivery?: NormalizationDelivery,
+  ): NormalizationResult;
 }

@@ -106,7 +106,12 @@ export class IngestStreamEventUseCase {
 
     let normalized: NormalizationResult;
     try {
-      normalized = normalizer.normalize(input.payload);
+      normalized = normalizer.normalize(
+        input.payload,
+        // Twitch reuses this id for a retry of the same delivery, so it is the
+        // identity of every payload that carries no event id of its own (B1).
+        { messageId: input.messageId },
+      );
     } catch {
       // The domain refused the payload: answer, log the reason, never the body.
       this.logger.warn(`streaming.ingest.normalize_failed (${input.platform})`);

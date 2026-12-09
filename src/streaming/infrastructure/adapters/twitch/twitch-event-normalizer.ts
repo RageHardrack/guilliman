@@ -11,6 +11,7 @@ import {
   chatStreamEvent,
 } from '../../../domain/stream-event';
 import {
+  NormalizationDelivery,
   NormalizationResult,
   StreamEventNormalizer,
 } from '../../../application/ports/stream-event-normalizer.port';
@@ -30,12 +31,25 @@ function intOf(value: unknown): number | null {
 }
 
 /**
- * Twitch sends no per-event id with an alert, so the normalizer derives a stable
- * one: the subscription id plus a hash of the exact event payload. A redelivery
- * of the same bytes dedupes; two different acts never collide. [G]: Twitch does
- * not document an idempotency id for these deliveries.
+ * Twitch sends no per-event id with an alert, so its identity is the **delivery**
+ * it arrived in: `Twitch-Eventsub-Message-Id` is the envelope idempotency key
+ * Twitch reuses when it retries a delivery, so a retry dedupes and two identical
+ * payloads in two deliveries stay two acts. [G]: Twitch documents no per-event id
+ * for these payloads.
+ *
+ * Without a delivery context (an adapter called directly, a recorded fixture in a
+ * unit test) the id falls back to a hash of the payload: stable for the same
+ * bytes, but never used on the live path.
  */
-function syntheticEventId(subscriptionId: string, event: unknown): string {
+function syntheticEventId(
+  subscriptionType: string,
+  subscriptionId: string,
+  event: unknown,
+  delivery: NormalizationDelivery | undefined,
+): string {
+  if (delivery !== undefined && delivery.messageId !== '') {
+    return `${subscriptionType}:${delivery.messageId}`;
+  }
   const hash = createHash('sha256')
     .update(JSON.stringify(event))
     .digest('hex')
@@ -101,7 +115,10 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
     this.now = options.now ?? (() => Date.now());
   }
 
-  normalize(envelope: unknown): NormalizationResult {
+  normalize(
+    envelope: unknown,
+    delivery?: NormalizationDelivery,
+  ): NormalizationResult {
     if (!isRecord(envelope) || !isRecord(envelope.subscription)) {
       return { status: 'ignored', reason: 'unsupported_payload' };
     }
@@ -115,23 +132,23 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
 
     switch (type) {
       case 'channel.chat.message':
-        return this.chatMessage(event);
+        return this.chatMessage(event, delivery);
       case 'channel.chat.notification':
-        return this.chatNotification(subscriptionId, event);
+        return this.chatNotification(type, subscriptionId, event, delivery);
       case 'channel.follow':
-        return this.alert(subscriptionId, event, {
+        return this.alert(type, subscriptionId, event, delivery, {
           kind: 'follow',
           actor: this.actor(event.user_id, event.user_name),
           occurredAt: textOf(event.followed_at),
         });
       case 'channel.subscribe':
-        return this.alert(subscriptionId, event, {
+        return this.alert(type, subscriptionId, event, delivery, {
           kind: 'sub',
           actor: this.actor(event.user_id, event.user_name),
           tier: textOf(event.tier),
         });
       case 'channel.subscription.gift':
-        return this.alert(subscriptionId, event, {
+        return this.alert(type, subscriptionId, event, delivery, {
           kind: 'sub_gift',
           actor:
             event.is_anonymous === true
@@ -141,7 +158,7 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
           count: intOf(event.total),
         });
       case 'channel.subscription.message':
-        return this.alert(subscriptionId, event, {
+        return this.alert(type, subscriptionId, event, delivery, {
           kind: 'resub',
           actor: this.actor(event.user_id, event.user_name),
           tier: textOf(event.tier),
@@ -149,7 +166,7 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
           message: isRecord(event.message) ? textOf(event.message.text) : null,
         });
       case 'channel.cheer':
-        return this.alert(subscriptionId, event, {
+        return this.alert(type, subscriptionId, event, delivery, {
           kind: 'cheer',
           actor:
             event.is_anonymous === true
@@ -159,7 +176,7 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
           message: textOf(event.message),
         });
       case 'channel.raid':
-        return this.alert(subscriptionId, event, {
+        return this.alert(type, subscriptionId, event, delivery, {
           kind: 'raid',
           actor: this.actor(
             event.from_broadcaster_user_id,
@@ -172,7 +189,10 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
     }
   }
 
-  private chatMessage(event: JsonRecord): NormalizationResult {
+  private chatMessage(
+    event: JsonRecord,
+    delivery: NormalizationDelivery | undefined,
+  ): NormalizationResult {
     const message = isRecord(event.message) ? event.message : {};
     const { text, emotes } = readFragments(message);
     const bits = isRecord(event.cheer) ? intOf(event.cheer.bits) : null;
@@ -187,7 +207,11 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
     const authorId = textOf(event.chatter_user_id) ?? '';
     const messageRow = new ChatMessage({
       platform: 'twitch',
-      eventId: textOf(event.message_id) ?? syntheticEventId('chat', event),
+      // A chat message has a platform id of its own; only fall back to the
+      // delivery when the payload does not carry one.
+      eventId:
+        textOf(event.message_id) ??
+        syntheticEventId('channel.chat.message', 'chat', event, delivery),
       channelId: textOf(event.broadcaster_user_id) ?? '',
       author: {
         id: authorId,
@@ -227,18 +251,19 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
   }
 
   private chatNotification(
+    subscriptionType: string,
     subscriptionId: string,
     event: JsonRecord,
+    delivery: NormalizationDelivery | undefined,
   ): NormalizationResult {
     const notice = textOf(event.notice_type);
     const actor = this.actor(event.chatter_user_id, event.chatter_user_name);
-    const base = { subscriptionId, event, actor };
 
     switch (notice) {
       case 'sub': {
         const sub = isRecord(event.sub) ? event.sub : {};
 
-        return this.alert(subscriptionId, event, {
+        return this.alert(subscriptionType, subscriptionId, event, delivery, {
           kind: 'sub',
           actor,
           tier: textOf(sub.sub_tier),
@@ -247,7 +272,7 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
       case 'resub': {
         const resub = isRecord(event.resub) ? event.resub : {};
 
-        return this.alert(subscriptionId, event, {
+        return this.alert(subscriptionType, subscriptionId, event, delivery, {
           kind: 'resub',
           actor,
           tier: textOf(resub.sub_tier),
@@ -258,7 +283,7 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
       case 'sub_gift': {
         const gift = isRecord(event.sub_gift) ? event.sub_gift : {};
 
-        return this.alert(subscriptionId, event, {
+        return this.alert(subscriptionType, subscriptionId, event, delivery, {
           kind: 'sub_gift',
           actor,
           tier: textOf(gift.sub_tier),
@@ -270,7 +295,7 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
           ? event.community_sub_gift
           : {};
 
-        return this.alert(subscriptionId, event, {
+        return this.alert(subscriptionType, subscriptionId, event, delivery, {
           kind: 'sub_gift',
           actor,
           tier: textOf(gift.level),
@@ -280,25 +305,26 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
       case 'raid': {
         const raid = isRecord(event.raid) ? event.raid : {};
 
-        return this.alert(subscriptionId, event, {
+        return this.alert(subscriptionType, subscriptionId, event, delivery, {
           kind: 'raid',
           actor: this.actor(raid.user_id, raid.user_name) ?? actor,
           count: intOf(raid.viewer_count),
         });
       }
-      default: {
+      default:
         // Announcements, streaks, modiversaries and Twitch's own `unknown` carry
         // no dedicated carrier: they publish as `unknown` with the raw payload.
-        void base;
-
-        return this.alert(subscriptionId, event, { kind: 'unknown' });
-      }
+        return this.alert(subscriptionType, subscriptionId, event, delivery, {
+          kind: 'unknown',
+        });
     }
   }
 
   private alert(
+    subscriptionType: string,
     subscriptionId: string,
     event: JsonRecord,
+    delivery: NormalizationDelivery | undefined,
     input: {
       kind: StreamAlertKind;
       actor?: { id: string; displayName: string } | null;
@@ -311,7 +337,12 @@ export class TwitchEventNormalizer extends StreamEventNormalizer {
     try {
       const alert = new StreamAlert({
         platform: 'twitch',
-        eventId: syntheticEventId(subscriptionId, event),
+        eventId: syntheticEventId(
+          subscriptionType,
+          subscriptionId,
+          event,
+          delivery,
+        ),
         // `channel.raid` names the target channel instead of a broadcaster.
         channelId:
           textOf(event.broadcaster_user_id) ??

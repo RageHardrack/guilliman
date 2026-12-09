@@ -79,6 +79,24 @@ const buildIngest = () => {
   };
 };
 
+/**
+ * A chat-carried cheer. Twitch gives each chat message its own `message_id`, so
+ * two identical cheers are two messages with two ids and identical act data.
+ */
+const cheerCarrier = (deliveryId: string, messageId: string) => {
+  const payload = parse(notificationFixture('chat-message-cheer')) as {
+    event: { message_id: string };
+  };
+  payload.event.message_id = messageId;
+
+  return {
+    platform: 'twitch' as const,
+    messageId: deliveryId,
+    messageType: 'notification',
+    payload,
+  };
+};
+
 const notification = (
   name: Parameters<typeof notificationFixture>[0],
   messageId = 'msg-1',
@@ -178,7 +196,29 @@ describe('IngestStreamEventUseCase: notifications (AC 1.8, 1.9)', () => {
     expect(dedupe.snapshot().size).toBe(2);
   });
 
-  it('ignores the same event delivered under a new envelope id', async () => {
+  it('does not drop two distinct identical-payload cheers (B1 regression)', async () => {
+    const { useCase, publish } = buildIngest();
+    const rawBody = notificationFixture('cheer');
+
+    const first = await useCase.execute({
+      platform: 'twitch',
+      messageId: 'delivery-1',
+      messageType: 'notification',
+      payload: parse(rawBody),
+    });
+    const second = await useCase.execute({
+      platform: 'twitch',
+      messageId: 'delivery-2',
+      messageType: 'notification',
+      payload: parse(rawBody),
+    });
+
+    expect(first).toEqual({ status: 'processed' });
+    expect(second).toEqual({ status: 'processed' });
+    expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the native chat id: the same message under two envelope ids is one event', async () => {
     const { useCase, publish } = buildIngest();
 
     await useCase.execute(notification('chat-message', 'msg-a'));
@@ -186,6 +226,32 @@ describe('IngestStreamEventUseCase: notifications (AC 1.8, 1.9)', () => {
 
     expect(second).toEqual({ status: 'ignored', reason: 'duplicate' });
     expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes two alerts and no extra chat frame for two identical cheers (carriers first)', async () => {
+    const { useCase, publish, gate } = buildIngest();
+
+    await useCase.execute(cheerCarrier('carrier-1', 'cheer-a'));
+    await useCase.execute(cheerCarrier('carrier-2', 'cheer-b'));
+    await useCase.execute(notification('cheer', 'alert-1'));
+    await useCase.execute(notification('cheer', 'alert-2'));
+
+    const kinds = publish.mock.calls.map((call) => call[0].kind);
+    expect(kinds).toEqual(['alert', 'alert']);
+    expect(gate.snapshot()).toMatchObject({ droppedDuplicates: 2, held: 0 });
+  });
+
+  it('publishes two alerts and no extra chat frame for two identical cheers (alerts first)', async () => {
+    const { useCase, publish, gate } = buildIngest();
+
+    await useCase.execute(notification('cheer', 'alert-1'));
+    await useCase.execute(notification('cheer', 'alert-2'));
+    await useCase.execute(cheerCarrier('carrier-1', 'cheer-a'));
+    await useCase.execute(cheerCarrier('carrier-2', 'cheer-b'));
+
+    const kinds = publish.mock.calls.map((call) => call[0].kind);
+    expect(kinds).toEqual(['alert', 'alert']);
+    expect(gate.snapshot()).toMatchObject({ droppedDuplicates: 2, held: 0 });
   });
 
   it('ignores an event type the normalizer does not handle', async () => {

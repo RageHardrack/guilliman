@@ -6,6 +6,7 @@ import { StreamProvider } from '../../domain/stream-provider';
 import { StreamConnection } from '../../domain/stream-connection';
 import { OAuthRequestError } from '../ports/stream-oauth-client.port';
 import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
+import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
 import { StreamConnectionRepository } from '../ports/stream-connection.repository.port';
 import { ReconcileStreamSubscriptionsUseCase } from './reconcile-stream-subscriptions.use-case';
@@ -138,12 +139,21 @@ const buildUseCase = (
         : undefined,
   } as unknown as ConfigService;
 
+  const publishStatus = vi.fn();
+  const publisher = {
+    publish: vi.fn(),
+    publishStatus,
+    subscribe: vi.fn(),
+    snapshot: vi.fn(),
+  } as unknown as StreamEventPublisher;
+
   return {
     providers,
     connections,
     oauthClient,
     manager,
     reconcile,
+    publishStatus,
     useCase: new ReconcileStreamSubscriptionsUseCase(
       providers,
       connections,
@@ -151,6 +161,7 @@ const buildUseCase = (
       config,
       options.clients ?? [oauthClient],
       options.managers ?? [manager],
+      publisher,
     ),
   };
 };
@@ -205,6 +216,59 @@ describe('ReconcileStreamSubscriptionsUseCase (AC 1.11)', () => {
     });
     expect(manager.reconcile).not.toHaveBeenCalled();
     expect(oauthClient.appAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('degrades the connection and tells the feed when a pass fails (AC 1.12)', async () => {
+    const { useCase, connections, publishStatus } = buildUseCase({
+      managerResult: {
+        created: 0,
+        deleted: 0,
+        unchanged: 7,
+        failed: 1,
+        enabled: 7,
+      },
+    });
+
+    await useCase.execute('twitch');
+
+    expect(connections.markState).toHaveBeenCalledWith(
+      'connection-1',
+      'DEGRADED',
+      'reconcile_failed',
+    );
+    expect(publishStatus).toHaveBeenCalledWith({
+      platform: 'twitch',
+      state: 'degraded',
+      reason: 'reconcile_failed',
+    });
+  });
+
+  it('restores a reconcile_failed connection after a clean pass', async () => {
+    const degraded = new StreamConnection({
+      id: 'connection-1',
+      providerId: 'provider-1',
+      externalChannelId: '12345',
+      displayName: 'hardrack',
+      accessTokenCipher: 'v1:iv:tag:access',
+      refreshTokenCipher: 'v1:iv:tag:refresh',
+      state: 'DEGRADED',
+      lastError: 'reconcile_failed',
+    });
+    const { useCase, connections, publishStatus } = buildUseCase({
+      connections: [degraded],
+    });
+
+    await useCase.execute('twitch');
+
+    expect(connections.markState).toHaveBeenCalledWith(
+      'connection-1',
+      'ACTIVE',
+      null,
+    );
+    expect(publishStatus).toHaveBeenCalledWith({
+      platform: 'twitch',
+      state: 'connected',
+    });
   });
 
   it('skips when the provider has no webhook secret', async () => {

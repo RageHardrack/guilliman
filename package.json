@@ -22,7 +22,8 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
-    "mcp:start": "bun run src/mcp-cli.ts"
+    "mcp:start": "bun run src/mcp-cli.ts",
+    "stream:webhook-replay": "bun run scripts/stream-webhook-replay.ts"
   },
   "dependencies": {
     "@fastify/static": "^10.1.3",

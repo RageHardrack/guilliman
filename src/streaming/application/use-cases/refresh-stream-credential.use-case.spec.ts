@@ -6,9 +6,11 @@ import { StreamProvider } from '../../domain/stream-provider';
 import { StreamConnection } from '../../domain/stream-connection';
 import { OAuthRequestError } from '../ports/stream-oauth-client.port';
 import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
+import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
 import { RefreshStreamCredentialUseCase } from './refresh-stream-credential.use-case';
 import { StreamConnectionRepository } from '../ports/stream-connection.repository.port';
+import { ReconcileStreamSubscriptionsUseCase } from './reconcile-stream-subscriptions.use-case';
 import { AesGcmStreamSecretCipher } from '../../infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
 
 const key = Buffer.alloc(32, 6).toString('base64');
@@ -79,6 +81,7 @@ const buildUseCase = (
     rotateTokens?: (data: unknown) => Promise<boolean>;
     findById?: (id: string) => Promise<StreamConnection | null>;
     connections?: StreamConnection[];
+    reconcileExecute?: ReturnType<typeof vi.fn>;
   } = {},
 ) => {
   const updated = connection({
@@ -121,8 +124,27 @@ const buildUseCase = (
     delete: vi.fn(),
   } as unknown as StreamProviderRepository;
   const clients = options.clients ?? [buildClient()];
+  const publishStatus = vi.fn();
+  const publisher = {
+    publish: vi.fn(),
+    publishStatus,
+    subscribe: vi.fn(),
+    snapshot: vi.fn(),
+  } as unknown as StreamEventPublisher;
+  const reconcileExecute =
+    options.reconcileExecute ??
+    vi.fn().mockResolvedValue({
+      status: 'reconciled',
+      summary: { created: 0, deleted: 0, unchanged: 8, failed: 0, enabled: 8 },
+    });
+  const reconciliations = {
+    execute: reconcileExecute,
+    removeAll: vi.fn(),
+  } as unknown as ReconcileStreamSubscriptionsUseCase;
 
   return {
+    publishStatus,
+    reconcileExecute,
     rotateTokens,
     markState,
     connectionRepository,
@@ -133,6 +155,8 @@ const buildUseCase = (
       connectionRepository,
       cipher(),
       clients,
+      publisher,
+      reconciliations,
     ),
   };
 };
@@ -394,6 +418,47 @@ describe('RefreshStreamCredentialUseCase (acceptance 1.13)', () => {
     warn.mockRestore();
     log.mockRestore();
     error.mockRestore();
+  });
+});
+
+describe('RefreshStreamCredentialUseCase: feed status frames and reconcile', () => {
+  it('reconciles the subscriptions once after a successful rotation', async () => {
+    const { useCase, reconcileExecute } = buildUseCase();
+
+    await useCase.refresh(connection());
+
+    expect(reconcileExecute).toHaveBeenCalledTimes(1);
+    expect(reconcileExecute).toHaveBeenCalledWith('twitch');
+  });
+
+  it('keeps the rotation when the reconcile pass fails', async () => {
+    const { useCase, reconcileExecute } = buildUseCase({
+      reconcileExecute: vi.fn().mockRejectedValue(new Error('helix down')),
+    });
+
+    const result = await useCase.refresh(connection());
+
+    expect(result.state).toBe('ACTIVE');
+    expect(reconcileExecute).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the feed when a credential degrades (AC 1.12)', async () => {
+    const failing = buildClient({
+      refreshToken: vi
+        .fn()
+        .mockRejectedValue(
+          new OAuthRequestError('invalid_grant', 'revoked', 400),
+        ),
+    });
+    const { useCase, publishStatus } = buildUseCase({ clients: [failing] });
+
+    await useCase.refresh(connection());
+
+    expect(publishStatus).toHaveBeenCalledWith({
+      platform: 'twitch',
+      state: 'degraded',
+      reason: 'invalid_grant',
+    });
   });
 });
 

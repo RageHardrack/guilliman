@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { NormalizedStreamEvent } from '../../../domain/stream-event';
 import {
+  FeedQueueItem,
   FeedRecord,
   FeedSnapshot,
   FeedSubscription,
@@ -9,18 +10,15 @@ import {
 } from '../../../application/ports/stream-event-publisher.port';
 
 /**
- * Temporary publisher so the ingest pipeline can be wired end to end before the
- * feed exists (G5). It assigns the `<epoch>-<seq>` id, counts publishes and does
- * nothing else: no subscribers, no buffer.
- *
- * The feed task replaces this provider with the real ring-buffer publisher; the
- * ingest side only depends on the `StreamEventPublisher` port, so nothing else
- * changes.
+ * A publisher that fans out to nobody. It stays as a test double for graphs
+ * that must not open a feed (`StreamFeedBufferService` is the real provider in
+ * the module); it keeps the epoch-seq id and the publish counters.
  */
 export class NoopStreamEventPublisher extends StreamEventPublisher {
   private readonly epoch = randomUUID();
   private seq = 0;
   private published = 0;
+  private statuses = 0;
 
   publish(event: NormalizedStreamEvent): FeedRecord {
     this.seq += 1;
@@ -34,8 +32,24 @@ export class NoopStreamEventPublisher extends StreamEventPublisher {
     };
   }
 
+  publishStatus(): void {
+    this.statuses += 1;
+  }
+
   subscribe(): FeedSubscription {
-    return { close: () => undefined };
+    const empty: AsyncIterable<FeedQueueItem[]> = {
+      // eslint-disable-next-line require-yield
+      async *[Symbol.asyncIterator]() {
+        return;
+      },
+    };
+
+    return {
+      resynced: false,
+      close: () => undefined,
+      batches: () => empty,
+      isSlowConsumer: () => false,
+    };
   }
 
   snapshot(): FeedSnapshot {
@@ -48,7 +62,7 @@ export class NoopStreamEventPublisher extends StreamEventPublisher {
       droppedChat: 0,
       droppedAlerts: 0,
       droppedDuplicates: 0,
-      slowConsumersClosed: 0,
+      slowConsumersClosed: this.statuses,
     };
   }
 }

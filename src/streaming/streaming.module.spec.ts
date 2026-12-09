@@ -10,11 +10,18 @@ import { StreamOAuthClient } from './application/ports/stream-oauth-client.port'
 import { StreamSecretCipher } from './application/ports/stream-secret-cipher.port';
 import { InMemoryDedupeStore } from './application/services/in-memory-dedupe.store';
 import { StreamEventDedupeStore } from './application/ports/stream-event-dedupe.port';
+import { StreamEventPublisher } from './application/ports/stream-event-publisher.port';
 import { TwitchOAuthClient } from './infrastructure/adapters/twitch/twitch-oauth.client';
+import { StreamFeedController } from './infrastructure/controllers/stream-feed.controller';
+import { OverlayFeedTokenService } from './application/services/overlay-feed-token.service';
 import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
+import { StreamTokensController } from './infrastructure/controllers/stream-tokens.controller';
+import { StreamFeedBufferService } from './infrastructure/services/stream-feed-buffer.service';
 import { TwitchWebhookController } from './infrastructure/controllers/twitch-webhook.controller';
 import { StreamConnectionRepository } from './application/ports/stream-connection.repository.port';
+import { OverlayFeedTokenRepository } from './application/ports/overlay-feed-token.repository.port';
 import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
+import { StreamingStatusController } from './infrastructure/controllers/streaming-status.controller';
 import { ConnectStreamPlatformUseCase } from './application/use-cases/connect-stream-platform.use-case';
 import { AesGcmStreamSecretCipher } from './infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
 import { StreamConnectionsController } from './infrastructure/controllers/stream-connections.controller';
@@ -22,6 +29,7 @@ import { RefreshStreamCredentialUseCase } from './application/use-cases/refresh-
 import { StreamOAuthCallbackController } from './infrastructure/controllers/stream-oauth-callback.controller';
 import { PrismaStreamProviderRepository } from './infrastructure/adapters/prisma/prisma-stream-provider.repository';
 import { PrismaStreamConnectionRepository } from './infrastructure/adapters/prisma/prisma-stream-connection.repository';
+import { PrismaOverlayFeedTokenRepository } from './infrastructure/adapters/prisma/prisma-overlay-feed-token.repository';
 
 const testKey = Buffer.alloc(32, 3).toString('base64');
 
@@ -116,6 +124,20 @@ describe('StreamingModule wiring', () => {
     expect((cipher as AesGcmStreamSecretCipher).isReady()).toBe(true);
   });
 
+  it('binds the real feed publisher and the overlay token stack (G5)', async () => {
+    const moduleRef = await compile();
+
+    expect(moduleRef.get(StreamEventPublisher)).toBeInstanceOf(
+      StreamFeedBufferService,
+    );
+    expect(moduleRef.get(OverlayFeedTokenRepository)).toBeInstanceOf(
+      PrismaOverlayFeedTokenRepository,
+    );
+    expect(moduleRef.get(OverlayFeedTokenService)).toBeInstanceOf(
+      OverlayFeedTokenService,
+    );
+  });
+
   it('injects the OAuth client list into the connect use case (multi provider)', async () => {
     const moduleRef = await compile();
     const useCase = moduleRef.get(ConnectStreamPlatformUseCase);
@@ -139,6 +161,9 @@ describe('StreamingModule wiring', () => {
       StreamConnectionsController,
       StreamOAuthCallbackController,
       TwitchWebhookController,
+      StreamFeedController,
+      StreamTokensController,
+      StreamingStatusController,
     ]);
     expect(moduleRef.get(StreamProvidersController)).toBeInstanceOf(
       StreamProvidersController,

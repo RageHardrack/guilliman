@@ -14,19 +14,27 @@ import { StreamEventDedupeStore } from './application/ports/stream-event-dedupe.
 import { StreamEventPublisher } from './application/ports/stream-event-publisher.port';
 import { StreamEventNormalizer } from './application/ports/stream-event-normalizer.port';
 import { TwitchOAuthClient } from './infrastructure/adapters/twitch/twitch-oauth.client';
+import { OverlayFeedTokenGuard } from './infrastructure/guards/overlay-feed-token.guard';
 import { StreamSubscriptionManager } from './application/ports/subscription-manager.port';
 import { TwitchStreamSource } from './infrastructure/adapters/twitch/twitch-stream-source';
+import { StreamFeedController } from './infrastructure/controllers/stream-feed.controller';
+import { OverlayFeedTokenService } from './application/services/overlay-feed-token.service';
 import {
   STREAM_DEDUPE_MAX_ENTRIES,
   STREAM_DEDUPE_TTL_SECONDS,
 } from './domain/dedupe';
 import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
+import { StreamTokensController } from './infrastructure/controllers/stream-tokens.controller';
+import { StreamFeedBufferService } from './infrastructure/services/stream-feed-buffer.service';
 import { IngestStreamEventUseCase } from './application/use-cases/ingest-stream-event.use-case';
 import { TwitchEventNormalizer } from './infrastructure/adapters/twitch/twitch-event-normalizer';
 import { TwitchWebhookVerifier } from './infrastructure/adapters/twitch/twitch-webhook.verifier';
 import { TwitchWebhookController } from './infrastructure/controllers/twitch-webhook.controller';
+import { GetStreamingStatusUseCase } from './application/use-cases/get-streaming-status.use-case';
 import { StreamConnectionRepository } from './application/ports/stream-connection.repository.port';
+import { OverlayFeedTokenRepository } from './application/ports/overlay-feed-token.repository.port';
 import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
+import { StreamingStatusController } from './infrastructure/controllers/streaming-status.controller';
 import { DeleteStreamProviderUseCase } from './application/use-cases/delete-stream-provider.use-case';
 import { UpdateStreamProviderUseCase } from './application/use-cases/update-stream-provider.use-case';
 import { StreamSubscriptionRepository } from './application/ports/stream-subscription.repository.port';
@@ -36,7 +44,6 @@ import { AesGcmStreamSecretCipher } from './infrastructure/adapters/crypto/aes-g
 import { StreamConnectionsController } from './infrastructure/controllers/stream-connections.controller';
 import { RegisterStreamProviderUseCase } from './application/use-cases/register-stream-provider.use-case';
 import { RevokeStreamConnectionUseCase } from './application/use-cases/revoke-stream-connection.use-case';
-import { NoopStreamEventPublisher } from './infrastructure/adapters/in-memory/noop-stream-event.publisher';
 import { RefreshStreamCredentialUseCase } from './application/use-cases/refresh-stream-credential.use-case';
 import { StreamOAuthCallbackController } from './infrastructure/controllers/stream-oauth-callback.controller';
 import { StreamCredentialValidationCronService } from './infrastructure/jobs/stream-credential-validation.cron';
@@ -44,8 +51,15 @@ import { StreamSubscriptionReconcileCronService } from './infrastructure/jobs/st
 import { PrismaStreamProviderRepository } from './infrastructure/adapters/prisma/prisma-stream-provider.repository';
 import { ReconcileStreamSubscriptionsUseCase } from './application/use-cases/reconcile-stream-subscriptions.use-case';
 import { PrismaStreamConnectionRepository } from './infrastructure/adapters/prisma/prisma-stream-connection.repository';
+import { PrismaOverlayFeedTokenRepository } from './infrastructure/adapters/prisma/prisma-overlay-feed-token.repository';
 import { TwitchEventSubSubscriptionManager } from './infrastructure/adapters/twitch/twitch-eventsub-subscription.manager';
 import { PrismaStreamSubscriptionRepository } from './infrastructure/adapters/prisma/prisma-stream-subscription.repository';
+import {
+  STREAM_FEED_BUFFER_SIZE,
+  STREAM_FEED_CLIENT_QUEUE,
+  STREAM_FEED_MAX_CLIENTS,
+  STREAM_FEED_REPLAY_ON_RESYNC,
+} from './infrastructure/services/stream-feed-buffer.service';
 
 /**
  * `STREAM_*` names are read lazily, the house pattern: there is still no env
@@ -83,6 +97,9 @@ function readPositiveInt(
     StreamConnectionsController,
     StreamOAuthCallbackController,
     TwitchWebhookController,
+    StreamFeedController,
+    StreamTokensController,
+    StreamingStatusController,
   ],
   providers: [
     {
@@ -153,9 +170,40 @@ function readPositiveInt(
       inject: [StreamProviderRepository, StreamSecretCipher, ConfigService],
     },
     {
+      // The real feed (G5): one epoch, the ring buffer, per-client queues.
       provide: StreamEventPublisher,
-      useClass: NoopStreamEventPublisher,
+      useFactory: (config: ConfigService) =>
+        new StreamFeedBufferService({
+          bufferSize: readPositiveInt(
+            config,
+            'STREAM_FEED_BUFFER_SIZE',
+            STREAM_FEED_BUFFER_SIZE,
+          ),
+          clientQueue: readPositiveInt(
+            config,
+            'STREAM_FEED_CLIENT_QUEUE',
+            STREAM_FEED_CLIENT_QUEUE,
+          ),
+          maxClients: readPositiveInt(
+            config,
+            'STREAM_FEED_MAX_CLIENTS',
+            STREAM_FEED_MAX_CLIENTS,
+          ),
+          replayOnResync: readPositiveInt(
+            config,
+            'STREAM_FEED_REPLAY_ON_RESYNC',
+            STREAM_FEED_REPLAY_ON_RESYNC,
+          ),
+        }),
+      inject: [ConfigService],
     },
+    {
+      provide: OverlayFeedTokenRepository,
+      useClass: PrismaOverlayFeedTokenRepository,
+    },
+    OverlayFeedTokenService,
+    OverlayFeedTokenGuard,
+    GetStreamingStatusUseCase,
     {
       provide: ActHoldGate,
       useFactory: (config: ConfigService, publisher: StreamEventPublisher) =>
@@ -220,6 +268,9 @@ function readPositiveInt(
     DeleteStreamProviderUseCase,
     RevokeStreamConnectionUseCase,
     IngestStreamEventUseCase,
+    GetStreamingStatusUseCase,
+    OverlayFeedTokenRepository,
+    OverlayFeedTokenService,
   ],
 })
 export class StreamingModule {}

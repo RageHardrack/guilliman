@@ -1,14 +1,17 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
+import { Platform } from '../../domain/platform';
 import { StreamProvider } from '../../domain/stream-provider';
 import { StreamConnection } from '../../domain/stream-connection';
 import { OAuthRequestError } from '../ports/stream-oauth-client.port';
 import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
 import { StreamSecretCipher } from '../ports/stream-secret-cipher.port';
 import { StreamingDomainError } from '../../domain/streaming-domain-error';
+import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamSecretUnavailableError } from '../ports/stream-secret-cipher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
 import { StreamConnectionRepository } from '../ports/stream-connection.repository.port';
+import { ReconcileStreamSubscriptionsUseCase } from './reconcile-stream-subscriptions.use-case';
 
 /** Refresh five minutes before `expiresAt`, and immediately after a `401`. */
 export const STREAM_REFRESH_WINDOW_MS = 5 * 60 * 1000;
@@ -38,6 +41,8 @@ export class RefreshStreamCredentialUseCase {
     private readonly connections: StreamConnectionRepository,
     private readonly cipher: StreamSecretCipher,
     @Inject(StreamOAuthClient) private readonly clients: StreamOAuthClient[],
+    private readonly publisher: StreamEventPublisher,
+    private readonly reconciliations: ReconcileStreamSubscriptionsUseCase,
   ) {}
 
   /** Single flight: concurrent callers share one platform request and one result. */
@@ -126,7 +131,7 @@ export class RefreshStreamCredentialUseCase {
     } catch (error) {
       this.logFailure(provider, error, 'validate');
       // An unreadable token is not a validation answer: degrade it directly.
-      await this.degrade(connection, 'undecryptable');
+      await this.degrade(connection, 'undecryptable', provider.platform);
 
       return 'undecryptable';
     }
@@ -150,10 +155,14 @@ export class RefreshStreamCredentialUseCase {
     }
     const client = this.clientFor(provider.platform);
     if (client === undefined) {
-      return this.degrade(connection, 'platform_not_supported');
+      return this.degrade(
+        connection,
+        'platform_not_supported',
+        provider.platform,
+      );
     }
     if (connection.refreshTokenCipher === null) {
-      return this.degrade(connection, 'reconnect_required');
+      return this.degrade(connection, 'reconnect_required', provider.platform);
     }
 
     let refreshToken: string;
@@ -169,7 +178,7 @@ export class RefreshStreamCredentialUseCase {
       });
     } catch (error) {
       this.logFailure(provider, error, 'decrypt');
-      return this.degrade(connection, 'undecryptable');
+      return this.degrade(connection, 'undecryptable', provider.platform);
     }
 
     let tokens: Awaited<ReturnType<StreamOAuthClient['refreshToken']>>;
@@ -185,14 +194,14 @@ export class RefreshStreamCredentialUseCase {
           ? 'invalid_grant'
           : 'refresh_failed';
       this.logFailure(provider, error, 'refresh');
-      return this.degrade(connection, reason);
+      return this.degrade(connection, reason, provider.platform);
     }
 
     if (tokens.refreshToken === null && client.rotatesRefreshToken) {
       // Twitch always rotates: without a new refresh token the grant did not
       // renew, so the connection needs a new consent instead of a silent reuse
       // of a token the platform may already consider spent.
-      return this.degrade(connection, 'reconnect_required');
+      return this.degrade(connection, 'reconnect_required', provider.platform);
     }
 
     const accessTokenCipher = this.cipher.encrypt(tokens.accessToken, {
@@ -222,23 +231,44 @@ export class RefreshStreamCredentialUseCase {
       return current ?? connection;
     }
 
+    await this.reconcileSubscriptions(provider.platform);
     const stored = await this.connections.findById(connection.id ?? '');
 
     return stored ?? connection;
   }
 
+  /** Persists the degrade and tells the feed, so the overlay can react. */
+  /**
+   * Recreated subscriptions follow a rotated credential, as the spec requires
+   * ("after a connection refresh"). A failed pass is not a failed refresh: the
+   * hourly reconcile retries it.
+   */
+  private async reconcileSubscriptions(platform: Platform): Promise<void> {
+    try {
+      await this.reconciliations.execute(platform);
+    } catch {
+      this.logger.warn(
+        `streaming.subscription.reconcile_failed (${platform}, refresh)`,
+      );
+    }
+  }
+
   private async degrade(
     connection: StreamConnection,
     reason: string,
+    platform?: Platform,
   ): Promise<StreamConnection> {
     this.logger.warn(
-      `Streaming: credential for connection ${connection.id ?? 'unknown'} is degraded (${reason})`,
+      `streaming.credential.degraded (${platform ?? 'unknown'}, ${reason})`,
     );
     const updated = await this.connections.markState(
       connection.id ?? '',
       'DEGRADED',
       reason,
     );
+    if (platform !== undefined) {
+      this.publisher.publishStatus({ platform, state: 'degraded', reason });
+    }
 
     return updated;
   }

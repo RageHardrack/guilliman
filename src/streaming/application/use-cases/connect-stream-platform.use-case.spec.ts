@@ -16,6 +16,7 @@ import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
 import { ConnectStreamPlatformUseCase } from './connect-stream-platform.use-case';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
 import { StreamConnectionRepository } from '../ports/stream-connection.repository.port';
+import { ReconcileStreamSubscriptionsUseCase } from './reconcile-stream-subscriptions.use-case';
 import { AesGcmStreamSecretCipher } from '../../infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
 
 const key = Buffer.alloc(32, 5).toString('base64');
@@ -98,6 +99,16 @@ const buildUseCase = (
     delete: vi.fn(),
   } as unknown as StreamProviderRepository;
   const stateStore = new OAuthStateStore({ now: () => NOW });
+  const reconcileExecute =
+    options.reconcileExecute ??
+    vi.fn().mockResolvedValue({
+      status: 'reconciled',
+      summary: { created: 8, deleted: 0, unchanged: 0, failed: 0, enabled: 8 },
+    });
+  const reconciliations = {
+    execute: reconcileExecute,
+    removeAll: vi.fn(),
+  } as unknown as ReconcileStreamSubscriptionsUseCase;
   const config = {
     get: (name: string) =>
       name === 'STREAM_PUBLIC_BASE_URL'
@@ -113,6 +124,7 @@ const buildUseCase = (
     providerRepository,
     connectionRepository,
     clients,
+    reconcileExecute,
     useCase: new ConnectStreamPlatformUseCase(
       providerRepository,
       connectionRepository,
@@ -120,6 +132,7 @@ const buildUseCase = (
       stateStore,
       config,
       clients,
+      reconciliations,
     ),
   };
 };
@@ -367,6 +380,26 @@ describe('ConnectStreamPlatformUseCase.complete (acceptance 1.5)', () => {
       useCase.complete({ platform: 'twitch', code: 'the-code', state }),
     ).rejects.toBeInstanceOf(BadGatewayException);
     expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('reconciles the platform subscriptions once after a successful connect', async () => {
+    const { useCase, reconcileExecute, state } = await authorizeThen();
+
+    await useCase.complete({ platform: 'twitch', code: 'the-code', state });
+
+    expect(reconcileExecute).toHaveBeenCalledTimes(1);
+    expect(reconcileExecute).toHaveBeenCalledWith('twitch');
+  });
+
+  it('still answers connected when the reconcile pass fails', async () => {
+    const { useCase, reconcileExecute, state } = await authorizeThen({
+      reconcileExecute: vi.fn().mockRejectedValue(new Error('helix down')),
+    });
+
+    await expect(
+      useCase.complete({ platform: 'twitch', code: 'the-code', state }),
+    ).resolves.toEqual({ status: 'connected' });
+    expect(reconcileExecute).toHaveBeenCalledTimes(1);
   });
 
   it('propagates a persistence failure instead of swallowing it', async () => {

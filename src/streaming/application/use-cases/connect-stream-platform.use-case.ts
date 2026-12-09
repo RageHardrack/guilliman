@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   BadGatewayException,
   BadRequestException,
@@ -27,6 +27,7 @@ import {
   deriveOAuthRedirectUri,
   oauthCallbackPathFor,
 } from '../../domain/callback-url';
+import { ReconcileStreamSubscriptionsUseCase } from './reconcile-stream-subscriptions.use-case';
 
 const DEFAULT_PUBLIC_BASE_URL = 'https://api.dragon-azul.dev';
 
@@ -48,6 +49,8 @@ export interface CompleteStreamConnectionResult {
  */
 @Injectable()
 export class ConnectStreamPlatformUseCase {
+  private readonly logger = new Logger(ConnectStreamPlatformUseCase.name);
+
   constructor(
     private readonly providers: StreamProviderRepository,
     private readonly connections: StreamConnectionRepository,
@@ -55,6 +58,7 @@ export class ConnectStreamPlatformUseCase {
     private readonly stateStore: OAuthStateStore,
     private readonly config: ConfigService,
     @Inject(StreamOAuthClient) private readonly clients: StreamOAuthClient[],
+    private readonly reconciliations: ReconcileStreamSubscriptionsUseCase,
   ) {}
 
   async authorize(input: {
@@ -174,7 +178,23 @@ export class ConnectStreamPlatformUseCase {
       lastError: null,
     });
 
+    await this.reconcileSubscriptions(platform);
+
     return { status: 'connected' };
+  }
+
+  /**
+   * The 8 subscriptions are created as soon as the channel is connected. A
+   * transient failure is not a failed connect: the hourly reconcile retries it.
+   */
+  private async reconcileSubscriptions(platform: Platform): Promise<void> {
+    try {
+      await this.reconciliations.execute(platform);
+    } catch {
+      this.logger.warn(
+        `streaming.subscription.reconcile_failed (${platform}, connect)`,
+      );
+    }
   }
 
   private assertSecretReadable(

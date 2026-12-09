@@ -276,6 +276,29 @@ function makeUseCase(options: {
     connections,
     makeCipher(),
     [client],
+    // G5 added the feed publisher and the reconcile pass to the refresh path.
+    {
+      publish: () => undefined,
+      publishStatus: () => undefined,
+      subscribe: () => ({
+        resynced: false,
+        close: () => undefined,
+        batches: () => ({ async *[Symbol.asyncIterator]() {} }),
+        isSlowConsumer: () => false,
+      }),
+      snapshot: () => ({
+        epoch: 'e',
+        head: 0,
+        size: 0,
+        clients: 0,
+        published: 0,
+        droppedChat: 0,
+        droppedAlerts: 0,
+        droppedDuplicates: 0,
+        slowConsumersClosed: 0,
+      }),
+    } as never,
+    { execute: async () => ({ status: 'reconciled' }) } as never,
   );
   return { useCase, connections, client };
 }

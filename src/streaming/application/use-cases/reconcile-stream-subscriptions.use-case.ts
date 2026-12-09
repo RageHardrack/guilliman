@@ -3,9 +3,11 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { Platform } from '../../domain/platform';
 import { StreamProvider } from '../../domain/stream-provider';
+import { StreamConnection } from '../../domain/stream-connection';
 import { deriveWebhookCallbackUrl } from '../../domain/callback-url';
 import { StreamSecretCipher } from '../ports/stream-secret-cipher.port';
 import { StreamingDomainError } from '../../domain/streaming-domain-error';
+import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamSecretUnavailableError } from '../ports/stream-secret-cipher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
 import { StreamConnectionRepository } from '../ports/stream-connection.repository.port';
@@ -61,6 +63,7 @@ export class ReconcileStreamSubscriptionsUseCase {
     @Inject(StreamOAuthClient) private readonly clients: StreamOAuthClient[],
     @Inject(StreamSubscriptionManager)
     private readonly managers: StreamSubscriptionManager[],
+    private readonly publisher: StreamEventPublisher,
   ) {}
 
   async execute(
@@ -80,6 +83,8 @@ export class ReconcileStreamSubscriptionsUseCase {
       return { status: 'skipped', reason: 'connection_unavailable' };
     }
     if (provider.webhookSecretCipher === null) {
+      await this.markDegraded(platform, connection);
+
       return { status: 'skipped', reason: 'webhook_secret_missing' };
     }
 
@@ -99,6 +104,8 @@ export class ReconcileStreamSubscriptionsUseCase {
         error instanceof StreamingDomainError ||
         error instanceof StreamSecretUnavailableError
       ) {
+        await this.markDegraded(platform, connection);
+
         return { status: 'skipped', reason: 'encryption_unavailable' };
       }
       throw error;
@@ -106,6 +113,8 @@ export class ReconcileStreamSubscriptionsUseCase {
 
     const callbackUrl = this.callbackUrl(platform);
     if (callbackUrl === null) {
+      await this.markDegraded(platform, connection);
+
       return { status: 'skipped', reason: 'public_base_url_missing' };
     }
 
@@ -115,6 +124,8 @@ export class ReconcileStreamSubscriptionsUseCase {
       clientSecret,
     );
     if (appAccessToken === null) {
+      await this.markDegraded(platform, connection);
+
       return { status: 'skipped', reason: 'app_token_unavailable' };
     }
 
@@ -129,6 +140,11 @@ export class ReconcileStreamSubscriptionsUseCase {
     this.logger.log(
       `streaming.subscription.reconciled (${platform}: created ${summary.created}, deleted ${summary.deleted}, unchanged ${summary.unchanged}, failed ${summary.failed})`,
     );
+    if (summary.failed > 0) {
+      await this.markDegraded(platform, connection);
+    } else {
+      await this.markRestored(platform, connection);
+    }
 
     return { status: 'reconciled', summary };
   }
@@ -156,6 +172,8 @@ export class ReconcileStreamSubscriptionsUseCase {
       return { status: 'skipped', reason: 'connection_unavailable' };
     }
     if (provider.webhookSecretCipher === null) {
+      await this.markDegraded(platform, connection);
+
       return { status: 'skipped', reason: 'webhook_secret_missing' };
     }
 
@@ -189,6 +207,8 @@ export class ReconcileStreamSubscriptionsUseCase {
       clientSecret,
     );
     if (appAccessToken === null) {
+      await this.markDegraded(platform, connection);
+
       return { status: 'skipped', reason: 'app_token_unavailable' };
     }
 
@@ -202,6 +222,44 @@ export class ReconcileStreamSubscriptionsUseCase {
     });
 
     return { status: 'removed', removed };
+  }
+
+  /**
+   * The subscriptions could not be restored: the platform is `degraded`, which
+   * is what `GET /streaming/status` reports and what one `event: status` frame
+   * tells the overlay (AC 1.12).
+   */
+  private async markDegraded(
+    platform: Platform,
+    connection: StreamConnection,
+  ): Promise<void> {
+    if (connection.id !== undefined && connection.state !== 'DEGRADED') {
+      await this.connections.markState(
+        connection.id,
+        'DEGRADED',
+        'reconcile_failed',
+      );
+    }
+    this.publisher.publishStatus({
+      platform,
+      state: 'degraded',
+      reason: 'reconcile_failed',
+    });
+  }
+
+  /** A clean pass brings a connection back from a `reconcile_failed` degrade. */
+  private async markRestored(
+    platform: Platform,
+    connection: StreamConnection,
+  ): Promise<void> {
+    if (
+      connection.id !== undefined &&
+      connection.state === 'DEGRADED' &&
+      connection.lastError === 'reconcile_failed'
+    ) {
+      await this.connections.markState(connection.id, 'ACTIVE', null);
+      this.publisher.publishStatus({ platform, state: 'connected' });
+    }
   }
 
   private async appToken(

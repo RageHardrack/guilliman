@@ -197,6 +197,8 @@ function makeUseCase(
         name === 'STREAM_PUBLIC_BASE_URL' ? baseUrl : undefined,
     } as unknown as ConfigService,
     clients,
+    // G5 added the reconcile pass after a successful connect.
+    { execute: async () => ({ status: 'reconciled' }) } as never,
   );
   return {
     useCase,
@@ -321,6 +323,7 @@ describe('verifier probe: connect flow', () => {
         get: () => 'https://api.example.com',
       } as unknown as ConfigService,
       [new RecordingTwitchClient()],
+      { execute: async () => ({ status: 'reconciled' }) } as never,
     );
     const view = await useCase.authorize({ platform: 'twitch' });
     await useCase.complete({

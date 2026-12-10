@@ -206,6 +206,7 @@ STREAM_TOKEN_ENCRYPTION_KEY="<base64, exactly 32 bytes>" # the only stream secre
 STREAM_TOKEN_ENCRYPTION_KEY_ID="v1"
 STREAM_TOKEN_ENCRYPTION_PREVIOUS_KEYS="v0:<base64>"     # optional, for key rotation
 STREAM_PUBLIC_BASE_URL="https://api.your-domain.com"    # derives the OAuth and webhook callbacks
+STREAM_TWITCH_ENABLED=true                              # false = no outbound Twitch call at all
 STREAM_WEBHOOK_MAX_SKEW_SECONDS=600
 STREAM_SUBSCRIPTION_RECONCILE_SECONDS=600
 STREAM_FEED_ALLOWED_ORIGINS="https://overlay.your-domain.com"
@@ -213,8 +214,17 @@ STREAM_FEED_HEARTBEAT_SECONDS=15
 STREAM_FEED_MAX_CLIENTS=8
 # optional tuning: STREAM_FEED_BUFFER_SIZE, STREAM_FEED_CLIENT_QUEUE, STREAM_FEED_RETRY_MS,
 # STREAM_FEED_REPLAY_ON_RESYNC, STREAM_DEDUPE_TTL_SECONDS, STREAM_DEDUPE_MAX_ENTRIES,
-# STREAM_ACT_HOLD_MS, STREAM_ACT_LEDGER_TTL_SECONDS, STREAM_TWITCH_ENABLED
+# STREAM_ACT_HOLD_MS, STREAM_ACT_LEDGER_TTL_SECONDS
 ```
+
+`STREAM_TWITCH_ENABLED` (default `true`, read lazily by `StreamPlatformSwitch`) switches a platform
+off for a whole process: with `false` Guilliman mints no app access token, reconciles no Helix
+subscription, validates and refreshes no credential, and `POST /streaming/providers/twitch/authorize`
+(and the OAuth callback) answer `503 {status:'error',reason:'platform_disabled'}`. Nothing inbound
+changes — signed webhooks are still verified with the stored secret and ingested, the feed keeps
+publishing, and `probe`/`status` keep reporting the stored state. That is the local loop's switch
+(`docs/guides/stream-hub-local-testing.md`): dummy seeded credentials never degrade the connection.
+`STREAM_YOUTUBE_ENABLED` and `STREAM_KICK_ENABLED` are read by the same switch when those phases land.
 
 Platform credentials never live in env: they are `stream_providers` rows written through the admin
 API, which is what makes onboarding a platform a runtime step instead of a deploy. A missing or

@@ -7,6 +7,7 @@ import { StreamConnection } from '../../domain/stream-connection';
 import { deriveWebhookCallbackUrl } from '../../domain/callback-url';
 import { StreamSecretCipher } from '../ports/stream-secret-cipher.port';
 import { StreamingDomainError } from '../../domain/streaming-domain-error';
+import { StreamPlatformSwitch } from '../services/platform-switch.service';
 import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamSecretUnavailableError } from '../ports/stream-secret-cipher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
@@ -26,6 +27,7 @@ export type ReconcileSkipReason =
   | 'provider_unavailable'
   | 'platform_unavailable'
   | 'connection_unavailable'
+  | 'platform_disabled'
   | 'platform_not_supported'
   | 'encryption_unavailable'
   | 'webhook_secret_missing'
@@ -65,11 +67,18 @@ export class ReconcileStreamSubscriptionsUseCase {
     @Inject(StreamSubscriptionManager)
     private readonly managers: StreamSubscriptionManager[],
     private readonly publisher: StreamEventPublisher,
+    private readonly platforms: StreamPlatformSwitch,
   ) {}
 
   async execute(
     platform: Platform,
   ): Promise<ReconcileStreamSubscriptionsResult> {
+    // The `STREAM_<PLATFORM>_ENABLED` flag (Operations → Environment variables):
+    // a disabled platform makes no outbound call at all, so the pass answers
+    // before reading anything and never degrades the stored state.
+    if (!this.platforms.isEnabled(platform)) {
+      return { status: 'skipped', reason: 'platform_disabled' };
+    }
     const manager = this.managers.find((entry) => entry.platform === platform);
     if (manager === undefined) {
       return { status: 'skipped', reason: 'platform_not_supported' };
@@ -173,6 +182,9 @@ export class ReconcileStreamSubscriptionsUseCase {
   async removeAll(
     platform: Platform,
   ): Promise<RemovePlatformSubscriptionsResult> {
+    if (!this.platforms.isEnabled(platform)) {
+      return { status: 'skipped', reason: 'platform_disabled' };
+    }
     const manager = this.managers.find((entry) => entry.platform === platform);
     if (manager === undefined) {
       return { status: 'skipped', reason: 'platform_not_supported' };

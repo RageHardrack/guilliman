@@ -10,6 +10,7 @@ import { StreamSecretCipher } from './application/ports/stream-secret-cipher.por
 import { InMemoryDedupeStore } from './application/services/in-memory-dedupe.store';
 import { TwitchApiClient } from './infrastructure/adapters/twitch/twitch-api.client';
 import { StreamEventDedupeStore } from './application/ports/stream-event-dedupe.port';
+import { StreamPlatformSwitch } from './application/services/platform-switch.service';
 import { StreamEventPublisher } from './application/ports/stream-event-publisher.port';
 import { StreamEventNormalizer } from './application/ports/stream-event-normalizer.port';
 import { TwitchOAuthClient } from './infrastructure/adapters/twitch/twitch-oauth.client';
@@ -223,6 +224,9 @@ function readPositiveInt(
       inject: [ConfigService, StreamEventPublisher],
     },
     OAuthStateStore,
+    // The one reader of `STREAM_<PLATFORM>_ENABLED`: the use cases ask it and
+    // answer their own contract, so no adapter holds a copy of the rule.
+    StreamPlatformSwitch,
     RegisterStreamProviderUseCase,
     UpdateStreamProviderUseCase,
     ConnectStreamPlatformUseCase,

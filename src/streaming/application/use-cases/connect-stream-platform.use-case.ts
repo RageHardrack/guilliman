@@ -16,6 +16,7 @@ import { requireStreamPlatform } from './stream-provider-input';
 import { OAuthRequestError } from '../ports/stream-oauth-client.port';
 import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
 import { StreamingDomainError } from '../../domain/streaming-domain-error';
+import { StreamPlatformSwitch } from '../services/platform-switch.service';
 import { StreamSecretUnavailableError } from '../ports/stream-secret-cipher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
 import { StreamConnectionRepository } from '../ports/stream-connection.repository.port';
@@ -59,12 +60,14 @@ export class ConnectStreamPlatformUseCase {
     private readonly config: ConfigService,
     @Inject(StreamOAuthClient) private readonly clients: StreamOAuthClient[],
     private readonly reconciliations: ReconcileStreamSubscriptionsUseCase,
+    private readonly platforms: StreamPlatformSwitch,
   ) {}
 
   async authorize(input: {
     platform: unknown;
   }): Promise<AuthorizeStreamProviderView> {
     const platform = requireStreamPlatform(input.platform);
+    this.assertPlatformEnabled(platform);
     const client = this.clientFor(platform);
     const provider = await this.enabledProvider(platform);
 
@@ -110,6 +113,7 @@ export class ConnectStreamPlatformUseCase {
     state: unknown;
   }): Promise<CompleteStreamConnectionResult> {
     const platform = requireStreamPlatform(input.platform);
+    this.assertPlatformEnabled(platform);
     const entry =
       typeof input.state === 'string' && input.state !== ''
         ? this.stateStore.consume(input.state, { platform })
@@ -207,6 +211,21 @@ export class ConnectStreamPlatformUseCase {
       { platform, purpose: 'client_secret' },
       reason,
     );
+  }
+
+  /**
+   * `STREAM_<PLATFORM>_ENABLED=false` (Operations → Environment variables): a
+   * switched-off platform issues no authorize link and completes no callback,
+   * so no outbound Twitch call can start from here. The reason is the spec's
+   * `platform_disabled` vocabulary.
+   */
+  private assertPlatformEnabled(platform: Platform): void {
+    if (!this.platforms.isEnabled(platform)) {
+      throw new ServiceUnavailableException({
+        status: 'error',
+        reason: 'platform_disabled',
+      });
+    }
   }
 
   private clientFor(platform: Platform): StreamOAuthClient {

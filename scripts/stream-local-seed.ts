@@ -7,7 +7,10 @@
  * 1. the Twitch provider row with dummy client credentials and a known webhook
  *    secret, encrypted with the real cipher (`src/streaming`),
  * 2. a fake connected broadcaster with encrypted dummy tokens and a far expiry,
- *    so `/streaming/probe` and `/streaming/status` read `connected` without Twitch,
+ *    so `/streaming/probe` and `/streaming/status` read `connected` without
+ *    Twitch — provided Guilliman runs with `STREAM_TWITCH_ENABLED=false` (G7),
+ *    which is what stops the boot reconcile and the hourly validation from
+ *    calling Twitch with these dummies and degrading the row,
  * 3. the mirrored EventSub ledger, so the desired set counts as fully `enabled`,
  * 4. one `ovft_` feed token, minted through the real service (hashed at rest).
  *
@@ -333,6 +336,16 @@ function report(summary: {
   line('');
   line(`  export STREAM_WEBHOOK_REPLAY_SECRET='${LOCAL_WEBHOOK_SECRET}'`);
   line('');
+  line(
+    'Start Guilliman with the platform switched off (G7): no outbound Twitch',
+  );
+  line(
+    'call, so this connection stays `connected`; signed webhooks, the feed and',
+  );
+  line('probe/status keep working:');
+  line('');
+  line('  export STREAM_TWITCH_ENABLED=false');
+  line('');
   line('Fire a realistic chat + alerts sequence (replay path, no Twitch):');
   line('');
   line(
@@ -345,19 +358,6 @@ function report(summary: {
   line(`  NUXT_GUILLIMAN_FEED_TOKEN='${summary.feedToken}' bun run dev`);
   line('');
   line('Fixtures carry broadcaster id ' + LOCAL_BROADCASTER_ID + '.');
-  line('');
-  line(
-    "! The seeded credentials are dummies: Guilliman's boot reconcile and its",
-  );
-  line(
-    '  hourly credential validation each make one unauthenticated Twitch call',
-  );
-  line(
-    '  that fails and flips this connection to `degraded` (chat and alerts keep',
-  );
-  line(
-    '  flowing). Re-run this seed after Guilliman starts to restore `connected`.',
-  );
 }
 
 async function main(): Promise<void> {

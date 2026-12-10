@@ -6,6 +6,7 @@ import { StreamProvider } from '../../domain/stream-provider';
 import { StreamConnection } from '../../domain/stream-connection';
 import { OAuthRequestError } from '../ports/stream-oauth-client.port';
 import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
+import { StreamPlatformSwitch } from '../services/platform-switch.service';
 import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
 import { TwitchApiError } from '../../infrastructure/adapters/twitch/twitch-api.client';
@@ -163,6 +164,8 @@ const buildUseCase = (
       options.clients ?? [oauthClient],
       options.managers ?? [manager],
       publisher,
+      // F1's flag reader, enabled: these cases are the platform-on behaviour.
+      { isEnabled: () => true } as unknown as StreamPlatformSwitch,
     ),
   };
 };

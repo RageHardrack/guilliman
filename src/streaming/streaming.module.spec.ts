@@ -8,7 +8,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../app.module';
 import { StreamingModule } from './streaming.module';
-import { ExchangeRatesModule } from '../exchange-rates/exchange-rates.module';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { StreamOAuthClient } from './application/ports/stream-oauth-client.port';
 import { StreamSecretCipher } from './application/ports/stream-secret-cipher.port';
@@ -219,10 +218,11 @@ describe('AppModule registration (preserve)', () => {
 });
 
 /**
- * A3: `ScheduleModule.forRoot()` was imported by both ExchangeRatesModule and
- * StreamingModule, so every cron was explored twice (the verifier saw the hourly
- * validation run twice and degraded frames emitted twice). The registration must
- * live in exactly one module; the rest of the app only declares `@Cron` handlers.
+ * A3 + F1: `ScheduleModule.forRoot()` was imported by both ExchangeRatesModule
+ * and StreamingModule, so every cron was explored twice (the verifier saw the
+ * hourly validation run twice and degraded frames emitted twice). The single
+ * registration now lives in AppModule; every other module only declares `@Cron`
+ * handlers.
  */
 @Injectable()
 class ScheduleProbeCron {
@@ -313,8 +313,8 @@ describe('schedule registration (A3)', () => {
     expect(registrations).toHaveLength(2);
   });
 
-  it('keeps ScheduleModule.forRoot() in exactly one module', () => {
-    expect(scheduleRegistrations()).toEqual([ExchangeRatesModule.name]);
+  it('keeps ScheduleModule.forRoot() in exactly one module, AppModule', () => {
+    expect(scheduleRegistrations()).toEqual([AppModule.name]);
   });
 
   it('registers each streaming cron exactly once', async () => {

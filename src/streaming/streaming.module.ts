@@ -92,8 +92,8 @@ function readPositiveInt(
  * real buffer, and nothing else changes.
  */
 @Module({
-  // ScheduleModule.forRoot() lives in ExchangeRatesModule only (A3): a second
-  // registration double-explored every @Cron in the app.
+  // ScheduleModule.forRoot() lives in AppModule only (A3/F1): a second
+  // registration anywhere in the graph double-explored every @Cron in the app.
   imports: [PrismaModule],
   controllers: [
     StreamProvidersController,

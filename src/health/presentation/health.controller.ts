@@ -19,15 +19,17 @@ export class HealthController {
   @ApiOperation({
     summary: 'Liveness and readiness of the API and its database',
     description:
-      'Public, for uptime monitors. Answers 503 when a dependency is down; it never exposes error details.',
+      'Public, for uptime monitors. Answers 503 when a dependency is down; it never exposes error details. `checks.streaming` reports the stream hub state (`up`, `degraded` or `disabled`) and never changes the top-level status or the HTTP code.',
   })
   @ApiResponse({
     status: 200,
-    description: '{"status":"ok","checks":{"database":"up"}}',
+    description:
+      '{"status":"ok","checks":{"database":"up","streaming":"disabled"}}',
   })
   @ApiResponse({
     status: 503,
-    description: '{"status":"error","checks":{"database":"down"}}',
+    description:
+      '{"status":"error","checks":{"database":"down","streaming":"disabled"}}',
   })
   async check(): Promise<HealthReport> {
     const report = await this.checkHealthUseCase.execute();

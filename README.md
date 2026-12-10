@@ -353,10 +353,12 @@ Both routes take an optional `year`, bounded exactly like the MCP `fiscal_year` 
 
 Public endpoint for uptime monitors (Uptime Kuma on the monitoring VPS). It runs `SELECT 1` against PostgreSQL and counts a probe slower than 2 seconds as down, so a monitor never hangs.
 
-| Database           | Status | Body                                              |
-| ------------------ | ------ | ------------------------------------------------- |
-| Answers            | `200`  | `{"status":"ok","checks":{"database":"up"}}`      |
-| Fails or times out | `503`  | `{"status":"error","checks":{"database":"down"}}` |
+| Database           | Streaming                      | Status | Body                                                                     |
+| ------------------ | ------------------------------ | ------ | ------------------------------------------------------------------------ |
+| Answers            | `up`, `degraded` or `disabled` | `200`  | `{"status":"ok","checks":{"database":"up","streaming":"disabled"}}`      |
+| Fails or times out | any of the three               | `503`  | `{"status":"error","checks":{"database":"down","streaming":"disabled"}}` |
+
+`checks.streaming` is the stream hub state: `up` when a platform's desired EventSub set is fully `enabled`, `degraded` while it is not there yet (or when the state could not be read), and `disabled` with no connected platform — the day-1 state, with `STREAM_TWITCH_ENABLED=false` and no provider row. It never changes `status` or the HTTP code: those mean database liveness only, so a stream outage does not trip the Uptime Kuma keyword monitor (`"status":"ok"`).
 
 The response carries `Cache-Control: no-store` and never includes error details. Redis is not checked because the API does not use it.
 

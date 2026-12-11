@@ -31,6 +31,11 @@ export abstract class StreamSubscriptionRepository {
     externalSubscriptionId: string,
     now: Date,
   ): Promise<boolean>;
+  /** A platform call failed: keep the row, record why, let reconcile retry. */
+  abstract markFailed(
+    externalSubscriptionId: string,
+    reason: string,
+  ): Promise<boolean>;
   abstract touchDelivery(
     externalSubscriptionId: string,
     now: Date,

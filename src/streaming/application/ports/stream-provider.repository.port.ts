@@ -28,6 +28,7 @@ export interface UpdateStreamProviderData {
  * admin use cases only.
  */
 export abstract class StreamProviderRepository {
+  abstract findById(id: string): Promise<StreamProvider | null>;
   abstract findByPlatform(platform: Platform): Promise<StreamProvider | null>;
   abstract findAll(): Promise<StreamProvider[]>;
   abstract create(data: CreateStreamProviderData): Promise<StreamProvider>;

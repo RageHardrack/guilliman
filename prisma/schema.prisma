@@ -411,3 +411,103 @@ model LeonCatalogFaction {
 
   @@map("leon_catalog_factions")
 }
+
+/**
+ * One platform provider (single-tenant registry, S7/D11): the app credentials
+ * Guilliman uses to talk to that platform. Secrets are AES-256-GCM ciphertext
+ * under a versioned key id; `platform` is the only value that decides which
+ * adapter and which webhook route serve it, so adding a platform is a row and
+ * a deploy of code, never an env edit.
+ */
+model StreamProvider {
+  id                  String   @id @default(uuid())
+  platform            String   @unique // 'twitch' | 'youtube' | 'kick'
+  clientId            String
+  clientSecretCipher  String
+  webhookSecretCipher String? // inbound transports only
+  keyId               String   @default("v1") // key id of the last write
+  scopes              String[] @default([])
+  enabled             Boolean  @default(true)
+  createdByUserId     String // plain audit column, no FK
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  connections   StreamConnection[]
+  subscriptions StreamSubscription[]
+
+  @@index([enabled])
+  @@map("stream_providers")
+}
+
+/**
+ * One connected broadcaster account on one provider: the OAuth tokens plus
+ * their lifecycle. Tokens are AES-256-GCM ciphertext, never plaintext, and
+ * never leave the process in a response.
+ */
+model StreamConnection {
+  id                 String    @id @default(uuid())
+  providerId         String
+  externalChannelId  String
+  displayName        String
+  accessTokenCipher  String
+  refreshTokenCipher String?
+  codeVerifierCipher String? // PKCE, Kick
+  scopes             String[]  @default([])
+  expiresAt          DateTime?
+  refreshExpiresAt   DateTime?
+  state              String    @default("ACTIVE") // ACTIVE | DEGRADED | REVOKED
+  lastRefreshedAt    DateTime?
+  lastError          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  provider      StreamProvider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  subscriptions StreamSubscription[]
+
+  @@unique([providerId, externalChannelId])
+  @@index([state])
+  @@map("stream_connections")
+}
+
+/**
+ * The platform's own subscription objects, mirrored so reconcile() can compare
+ * desired against actual and report per-event health without a network read.
+ * Twitch and Kick both key on the platform subscription id.
+ */
+model StreamSubscription {
+  id                     String    @id @default(uuid())
+  providerId             String
+  connectionId           String?
+  externalSubscriptionId String    @unique
+  eventType              String // 'channel.chat.message', 'chat.message.sent', …
+  version                String? // Twitch versions the type
+  status                 String    @default("PENDING") // PENDING | ENABLED | REVOKED | FAILED
+  callbackUrl            String?
+  lastDeliveryAt         DateTime?
+  revokedAt              DateTime?
+  lastError              String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  provider   StreamProvider    @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  connection StreamConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([providerId, status])
+  @@map("stream_subscriptions")
+}
+
+/**
+ * A revocable, read-only feed token. Only the sha256 hex digest of the issued
+ * plaintext is stored; the plaintext is returned once at creation. Same
+ * contract as McpToken, different surface: it reads the feed and nothing else.
+ */
+model OverlayFeedToken {
+  id         String    @id @default(uuid())
+  name       String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@map("overlay_feed_tokens")
+}

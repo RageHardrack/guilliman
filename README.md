@@ -174,6 +174,85 @@ GITHUB_WEBHOOK_ALLOW_UNSIGNED="false" # Local development only: "true" accepts u
 
 ---
 
+## 🔴 Stream Hub (unreleased, `feat/stream-hub`)
+
+Guilliman becomes the single owner of stream connectivity for the Overlay: it holds each platform's
+credentials and transport, normalizes every chat message and alert into one shape, and republishes
+them on one authenticated, resumable SSE feed. The overlay only displays what the feed gives it and
+knows nothing about Twitch, YouTube or Kick. The driving spec is
+[Guilliman Stream Hub — Spec v1](https://github.com/RageHardrack/lascar/blob/main/docs/specs/guilliman-stream-hub-spec-v1.md);
+Phase 1 is Twitch, and YouTube and Kick are additive later phases behind the same ports.
+
+| Route | Purpose | Auth |
+| --- | --- | --- |
+| `POST /streaming/providers`, `GET /streaming/providers`, `GET/PATCH/DELETE /streaming/providers/:platform` | Register a platform's client id, client secret and webhook secret; rotate, enable/disable, read the masked view, delete | JWT + `ADMIN` |
+| `POST /streaming/providers/:platform/authorize` | Start the connect flow; answers the platform's authorize URL and a single-use `state` | JWT + `ADMIN` |
+| `GET /streaming/oauth/callback/:platform` | The platform redirects the browser here; validates `state`, exchanges the code and stores the tokens encrypted | `state` |
+| `GET /streaming/connections`, `DELETE /streaming/connections/:platform` | Connection state per platform (never a token) and revoke | JWT + `ADMIN` |
+| `POST/GET /streaming/tokens`, `DELETE /streaming/tokens/:id` | Mint (plaintext shown once), list and revoke `ovft_` overlay feed tokens, hashed at rest | JWT + `ADMIN` |
+| `GET /streaming/feed` | The SSE feed: `retry:`, `event: status|chat|alert|heartbeat`, `<epoch>-<seq>` ids, `Last-Event-ID` resume | overlay feed token |
+| `GET /streaming/status` | Per-platform state, transport, last delivery, subscription counts, feed counters | JWT + `ADMIN` |
+| `GET /streaming/probe` | Public, finite probe for `blackbox_exporter` and Uptime Kuma: platform state names only | public |
+| `POST /webhooks/twitch` | Twitch EventSub deliveries: HMAC-SHA256 verified over the raw bytes, no unsigned mode | Twitch signature |
+
+The feed drops the oldest **chat** when a client falls behind and never drops an **alert** (it closes
+a slow consumer and the client resumes from the buffer); duplicate deliveries are resolved inside
+Guilliman, so the overlay renders an act once.
+
+### Environment (names only)
+
+```env
+STREAM_TOKEN_ENCRYPTION_KEY="<base64, exactly 32 bytes>" # the only stream secret in env
+STREAM_TOKEN_ENCRYPTION_KEY_ID="v1"
+STREAM_TOKEN_ENCRYPTION_PREVIOUS_KEYS="v0:<base64>"     # optional, for key rotation
+STREAM_PUBLIC_BASE_URL="https://api.your-domain.com"    # derives the OAuth and webhook callbacks
+STREAM_TWITCH_ENABLED=true                              # false = no outbound Twitch call at all
+STREAM_WEBHOOK_MAX_SKEW_SECONDS=600
+STREAM_SUBSCRIPTION_RECONCILE_SECONDS=600
+STREAM_FEED_ALLOWED_ORIGINS="https://overlay.your-domain.com"
+STREAM_FEED_HEARTBEAT_SECONDS=15
+STREAM_FEED_MAX_CLIENTS=8
+# optional tuning: STREAM_FEED_BUFFER_SIZE, STREAM_FEED_CLIENT_QUEUE, STREAM_FEED_RETRY_MS,
+# STREAM_FEED_REPLAY_ON_RESYNC, STREAM_DEDUPE_TTL_SECONDS, STREAM_DEDUPE_MAX_ENTRIES,
+# STREAM_ACT_HOLD_MS, STREAM_ACT_LEDGER_TTL_SECONDS
+```
+
+`STREAM_TWITCH_ENABLED` (default `true`, read lazily by `StreamPlatformSwitch`) switches a platform
+off for a whole process: with `false` Guilliman mints no app access token, reconciles no Helix
+subscription, validates and refreshes no credential, and `POST /streaming/providers/twitch/authorize`
+(and the OAuth callback) answer `503 {status:'error',reason:'platform_disabled'}`. Nothing inbound
+changes — signed webhooks are still verified with the stored secret and ingested, the feed keeps
+publishing, and `probe`/`status` keep reporting the stored state. That is the local loop's switch
+(`docs/guides/stream-hub-local-testing.md`): dummy seeded credentials never degrade the connection.
+`STREAM_YOUTUBE_ENABLED` and `STREAM_KICK_ENABLED` are read by the same switch when those phases land.
+
+Platform credentials never live in env: they are `stream_providers` rows written through the admin
+API, which is what makes onboarding a platform a runtime step instead of a deploy. A missing or
+malformed encryption key logs one warning at boot and the registry answers `503` instead of storing
+a plaintext secret.
+
+### Replaying a Twitch webhook locally
+
+Recorded EventSub fixtures live next to the Twitch adapter
+(`src/streaming/infrastructure/adapters/twitch/__fixtures__/webhook/`). The replay script signs one
+exactly the way Twitch does — HMAC-SHA256 over `message-id + timestamp + raw body` — and posts the
+recorded bytes, so the signature guard, the normalizer and the dedupe path run without a public
+callback or a tunnel:
+
+```bash
+export STREAM_WEBHOOK_REPLAY_SECRET="<the webhookSecret you registered locally>"
+bun run stream:webhook-replay --fixture chat-message \
+  --url http://localhost:3000/api/v1/webhooks/twitch
+```
+
+`--fixture` accepts every name in `notifications.json` plus `verification` and `revocation`.
+`--skew 900` posts a timestamp 15 minutes old and `--tamper` flips one body byte after signing: both
+must answer `401` and publish nothing. Register the local provider first with `POST
+/api/v1/streaming/providers` (Twitch, your client id/secret, and a webhook secret you choose), then
+`POST /api/v1/streaming/providers/twitch/authorize` and finish the consent to connect the channel.
+
+---
+
 ## 📖 Interactive Documentation (Swagger / OpenAPI)
 
 Swagger is **opt-in**: it is served only when `SWAGGER_ENABLED=true`. Any other value, or an unset
@@ -284,10 +363,12 @@ Both routes take an optional `year`, bounded exactly like the MCP `fiscal_year` 
 
 Public endpoint for uptime monitors (Uptime Kuma on the monitoring VPS). It runs `SELECT 1` against PostgreSQL and counts a probe slower than 2 seconds as down, so a monitor never hangs.
 
-| Database           | Status | Body                                              |
-| ------------------ | ------ | ------------------------------------------------- |
-| Answers            | `200`  | `{"status":"ok","checks":{"database":"up"}}`      |
-| Fails or times out | `503`  | `{"status":"error","checks":{"database":"down"}}` |
+| Database           | Streaming                      | Status | Body                                                                     |
+| ------------------ | ------------------------------ | ------ | ------------------------------------------------------------------------ |
+| Answers            | `up`, `degraded` or `disabled` | `200`  | `{"status":"ok","checks":{"database":"up","streaming":"disabled"}}`      |
+| Fails or times out | any of the three               | `503`  | `{"status":"error","checks":{"database":"down","streaming":"disabled"}}` |
+
+`checks.streaming` is the stream hub state: `up` when a platform's desired EventSub set is fully `enabled`, `degraded` while it is not there yet (or when the state could not be read), and `disabled` with no connected platform — the day-1 state, with `STREAM_TWITCH_ENABLED=false` and no provider row. It never changes `status` or the HTTP code: those mean database liveness only, so a stream outage does not trip the Uptime Kuma keyword monitor (`"status":"ok"`).
 
 The response carries `Cache-Control: no-store` and never includes error details. Redis is not checked because the API does not use it.
 

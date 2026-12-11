@@ -21,6 +21,7 @@ import { DiscordModule } from './discord/discord.module';
 import { AccountsModule } from './accounts/accounts.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
+import { StreamingModule } from './streaming/streaming.module';
 import { CategoriesModule } from './categories/categories.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
@@ -56,6 +57,7 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     McpModule,
     DiscordModule,
     WebhooksModule,
+    StreamingModule,
     HealthModule,
   ],
   controllers: [AppController],

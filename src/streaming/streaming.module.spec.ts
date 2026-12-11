@@ -4,11 +4,10 @@ import { Injectable, Module } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../app.module';
 import { StreamingModule } from './streaming.module';
-import { ExchangeRatesModule } from '../exchange-rates/exchange-rates.module';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { StreamOAuthClient } from './application/ports/stream-oauth-client.port';
 import { StreamSecretCipher } from './application/ports/stream-secret-cipher.port';
@@ -21,8 +20,10 @@ import { OverlayFeedTokenService } from './application/services/overlay-feed-tok
 import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
 import { StreamTokensController } from './infrastructure/controllers/stream-tokens.controller';
 import { StreamFeedBufferService } from './infrastructure/services/stream-feed-buffer.service';
+import { GetStreamingProbeUseCase } from './application/use-cases/get-streaming-probe.use-case';
 import { TwitchWebhookController } from './infrastructure/controllers/twitch-webhook.controller';
 import { StreamConnectionRepository } from './application/ports/stream-connection.repository.port';
+import { StreamingProbeController } from './infrastructure/controllers/streaming-probe.controller';
 import { OverlayFeedTokenRepository } from './application/ports/overlay-feed-token.repository.port';
 import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
 import { StreamingStatusController } from './infrastructure/controllers/streaming-status.controller';
@@ -140,6 +141,9 @@ describe('StreamingModule wiring', () => {
     expect(moduleRef.get(OverlayFeedTokenService)).toBeInstanceOf(
       OverlayFeedTokenService,
     );
+    expect(moduleRef.get(GetStreamingProbeUseCase)).toBeInstanceOf(
+      GetStreamingProbeUseCase,
+    );
   });
 
   it('injects the OAuth client list into the connect use case (multi provider)', async () => {
@@ -168,6 +172,7 @@ describe('StreamingModule wiring', () => {
       StreamFeedController,
       StreamTokensController,
       StreamingStatusController,
+      StreamingProbeController,
     ]);
     expect(moduleRef.get(StreamProvidersController)).toBeInstanceOf(
       StreamProvidersController,
@@ -213,10 +218,11 @@ describe('AppModule registration (preserve)', () => {
 });
 
 /**
- * A3: `ScheduleModule.forRoot()` was imported by both ExchangeRatesModule and
- * StreamingModule, so every cron was explored twice (the verifier saw the hourly
- * validation run twice and degraded frames emitted twice). The registration must
- * live in exactly one module; the rest of the app only declares `@Cron` handlers.
+ * A3 + F1: `ScheduleModule.forRoot()` was imported by both ExchangeRatesModule
+ * and StreamingModule, so every cron was explored twice (the verifier saw the
+ * hourly validation run twice and degraded frames emitted twice). The single
+ * registration now lives in AppModule; every other module only declares `@Cron`
+ * handlers.
  */
 @Injectable()
 class ScheduleProbeCron {
@@ -273,8 +279,42 @@ const scheduleRegistrations = (): string[] => {
 };
 
 describe('schedule registration (A3)', () => {
-  it('keeps ScheduleModule.forRoot() in exactly one module', () => {
-    expect(scheduleRegistrations()).toEqual([ExchangeRatesModule.name]);
+  // Characterisation: @nestjs/core 11 explores every @Cron once *per*
+  // ScheduleModule.forRoot() host, so two hosts run the same handler twice.
+  // That is why the app keeps exactly one host (asserted above) — moving the
+  // registration to a second module without removing the first is the A3 bug.
+  it('explores a cron once per forRoot host (two hosts -> two registrations)', async () => {
+    @Module({ imports: [ScheduleModule.forRoot()] })
+    class HostA {}
+
+    @Module({ imports: [ScheduleModule.forRoot()] })
+    class HostB {}
+
+    @Injectable()
+    class DoubleProbeCron {
+      @Cron(CronExpression.EVERY_HOUR, { name: 'double-probe-cron' })
+      tick(): void {}
+    }
+
+    @Module({ imports: [HostA, HostB], providers: [DoubleProbeCron] })
+    class DoubleHostModule {}
+
+    const addCronJob = vi.spyOn(SchedulerRegistry.prototype, 'addCronJob');
+    const moduleRef = await Test.createTestingModule({
+      imports: [DoubleHostModule],
+    }).compile();
+    await moduleRef.init();
+    const registrations = addCronJob.mock.calls.filter(
+      (call) => call[0] === 'double-probe-cron',
+    );
+    addCronJob.mockRestore();
+    await moduleRef.close();
+
+    expect(registrations).toHaveLength(2);
+  });
+
+  it('keeps ScheduleModule.forRoot() in exactly one module, AppModule', () => {
+    expect(scheduleRegistrations()).toEqual([AppModule.name]);
   });
 
   it('registers each streaming cron exactly once', async () => {

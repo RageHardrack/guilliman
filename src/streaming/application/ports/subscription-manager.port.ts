@@ -29,6 +29,8 @@ export interface StreamSubscriptionReconcileInput {
  */
 export abstract class StreamSubscriptionManager {
   abstract readonly platform: Platform;
+  /** How many subscriptions the platform's desired set holds. */
+  abstract readonly desiredSubscriptionCount: number;
   abstract reconcile(
     input: StreamSubscriptionReconcileInput,
   ): Promise<ReconcileSummary>;

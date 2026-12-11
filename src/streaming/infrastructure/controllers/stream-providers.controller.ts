@@ -10,6 +10,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
   Param,
   Patch,
@@ -165,6 +167,8 @@ export class StreamProvidersController {
   }
 
   @Post(':platform/authorize')
+  // The spec's registry table answers 200 for this action, not the POST default.
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Iniciar el flujo OAuth de la plataforma (Admin)',
   })

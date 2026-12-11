@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 
 import { AppService } from './app.service';
 import { McpModule } from './mcp/mcp.module';
@@ -34,6 +35,10 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    // The one scheduler host of the app (A3/F1): a second
+    // `ScheduleModule.forRoot()` anywhere in the graph makes @nestjs/core
+    // explore every `@Cron` once per host, so each job runs twice.
+    ScheduleModule.forRoot(),
     LeonModule,
     PrismaModule,
     UsersModule,

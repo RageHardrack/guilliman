@@ -10,6 +10,7 @@ import { StreamSecretCipher } from './application/ports/stream-secret-cipher.por
 import { InMemoryDedupeStore } from './application/services/in-memory-dedupe.store';
 import { TwitchApiClient } from './infrastructure/adapters/twitch/twitch-api.client';
 import { StreamEventDedupeStore } from './application/ports/stream-event-dedupe.port';
+import { StreamPlatformSwitch } from './application/services/platform-switch.service';
 import { StreamEventPublisher } from './application/ports/stream-event-publisher.port';
 import { StreamEventNormalizer } from './application/ports/stream-event-normalizer.port';
 import { TwitchOAuthClient } from './infrastructure/adapters/twitch/twitch-oauth.client';
@@ -25,12 +26,14 @@ import {
 import { StreamProviderRepository } from './application/ports/stream-provider.repository.port';
 import { StreamTokensController } from './infrastructure/controllers/stream-tokens.controller';
 import { StreamFeedBufferService } from './infrastructure/services/stream-feed-buffer.service';
+import { GetStreamingProbeUseCase } from './application/use-cases/get-streaming-probe.use-case';
 import { IngestStreamEventUseCase } from './application/use-cases/ingest-stream-event.use-case';
 import { TwitchEventNormalizer } from './infrastructure/adapters/twitch/twitch-event-normalizer';
 import { TwitchWebhookVerifier } from './infrastructure/adapters/twitch/twitch-webhook.verifier';
 import { TwitchWebhookController } from './infrastructure/controllers/twitch-webhook.controller';
 import { GetStreamingStatusUseCase } from './application/use-cases/get-streaming-status.use-case';
 import { StreamConnectionRepository } from './application/ports/stream-connection.repository.port';
+import { StreamingProbeController } from './infrastructure/controllers/streaming-probe.controller';
 import { OverlayFeedTokenRepository } from './application/ports/overlay-feed-token.repository.port';
 import { StreamProvidersController } from './infrastructure/controllers/stream-providers.controller';
 import { StreamingStatusController } from './infrastructure/controllers/streaming-status.controller';
@@ -90,8 +93,8 @@ function readPositiveInt(
  * real buffer, and nothing else changes.
  */
 @Module({
-  // ScheduleModule.forRoot() lives in ExchangeRatesModule only (A3): a second
-  // registration double-explored every @Cron in the app.
+  // ScheduleModule.forRoot() lives in AppModule only (A3/F1): a second
+  // registration anywhere in the graph double-explored every @Cron in the app.
   imports: [PrismaModule],
   controllers: [
     StreamProvidersController,
@@ -101,6 +104,7 @@ function readPositiveInt(
     StreamFeedController,
     StreamTokensController,
     StreamingStatusController,
+    StreamingProbeController,
   ],
   providers: [
     {
@@ -205,6 +209,7 @@ function readPositiveInt(
     OverlayFeedTokenService,
     OverlayFeedTokenGuard,
     GetStreamingStatusUseCase,
+    GetStreamingProbeUseCase,
     {
       provide: ActHoldGate,
       useFactory: (config: ConfigService, publisher: StreamEventPublisher) =>
@@ -219,6 +224,9 @@ function readPositiveInt(
       inject: [ConfigService, StreamEventPublisher],
     },
     OAuthStateStore,
+    // The one reader of `STREAM_<PLATFORM>_ENABLED`: the use cases ask it and
+    // answer their own contract, so no adapter holds a copy of the rule.
+    StreamPlatformSwitch,
     RegisterStreamProviderUseCase,
     UpdateStreamProviderUseCase,
     ConnectStreamPlatformUseCase,
@@ -270,6 +278,7 @@ function readPositiveInt(
     RevokeStreamConnectionUseCase,
     IngestStreamEventUseCase,
     GetStreamingStatusUseCase,
+    GetStreamingProbeUseCase,
     OverlayFeedTokenRepository,
     OverlayFeedTokenService,
   ],

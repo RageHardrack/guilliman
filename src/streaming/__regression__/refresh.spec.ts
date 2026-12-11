@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Platform } from '../domain/platform';
 import { StreamProvider } from '../domain/stream-provider';
 import { StreamConnection } from '../domain/stream-connection';
+import { StreamPlatformSwitch } from '../application/services/platform-switch.service';
 import {
   OAuthRequestError,
   StreamOAuthClient,
@@ -299,6 +300,7 @@ function makeUseCase(options: {
       }),
     } as never,
     { execute: async () => ({ status: 'reconciled' }) } as never,
+    { isEnabled: () => true } as unknown as StreamPlatformSwitch,
   );
   return { useCase, connections, client };
 }

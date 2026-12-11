@@ -8,6 +8,7 @@ import { Platform } from '../domain/platform';
 import { StreamProvider } from '../domain/stream-provider';
 import { StreamConnection } from '../domain/stream-connection';
 import { OAuthStateStore } from '../application/services/oauth-state.store';
+import { StreamPlatformSwitch } from '../application/services/platform-switch.service';
 import {
   deriveOAuthRedirectUri,
   oauthCallbackPathFor,
@@ -199,6 +200,7 @@ function makeUseCase(
     clients,
     // G5 added the reconcile pass after a successful connect.
     { execute: async () => ({ status: 'reconciled' }) } as never,
+    { isEnabled: () => true } as unknown as StreamPlatformSwitch,
   );
   return {
     useCase,
@@ -324,6 +326,7 @@ describe('verifier probe: connect flow', () => {
       } as unknown as ConfigService,
       [new RecordingTwitchClient()],
       { execute: async () => ({ status: 'reconciled' }) } as never,
+      { isEnabled: () => true } as unknown as StreamPlatformSwitch,
     );
     const view = await useCase.authorize({ platform: 'twitch' });
     await useCase.complete({

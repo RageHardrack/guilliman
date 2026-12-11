@@ -7,6 +7,7 @@ import { OAuthRequestError } from '../ports/stream-oauth-client.port';
 import { StreamOAuthClient } from '../ports/stream-oauth-client.port';
 import { StreamSecretCipher } from '../ports/stream-secret-cipher.port';
 import { StreamingDomainError } from '../../domain/streaming-domain-error';
+import { StreamPlatformSwitch } from '../services/platform-switch.service';
 import { StreamEventPublisher } from '../ports/stream-event-publisher.port';
 import { StreamSecretUnavailableError } from '../ports/stream-secret-cipher.port';
 import { StreamProviderRepository } from '../ports/stream-provider.repository.port';
@@ -43,9 +44,14 @@ export class RefreshStreamCredentialUseCase {
     @Inject(StreamOAuthClient) private readonly clients: StreamOAuthClient[],
     private readonly publisher: StreamEventPublisher,
     private readonly reconciliations: ReconcileStreamSubscriptionsUseCase,
+    private readonly platforms: StreamPlatformSwitch,
   ) {}
 
-  /** Single flight: concurrent callers share one platform request and one result. */
+  /**
+   * Single flight: concurrent callers share one platform request and one result.
+   * A platform switched off never gets here with a request: `rotate()` answers
+   * the stored connection untouched.
+   */
   async refresh(connection: StreamConnection): Promise<StreamConnection> {
     const key = `${connection.providerId}:${connection.externalChannelId}`;
     const running = this.inFlight.get(key);
@@ -85,6 +91,11 @@ export class RefreshStreamCredentialUseCase {
 
     for (const provider of providers) {
       if (!provider.enabled || provider.id === undefined) {
+        continue;
+      }
+      // `STREAM_<PLATFORM>_ENABLED=false`: the platform is never called, so its
+      // connections are not validated and never degrade on a dummy credential.
+      if (!this.platforms.isEnabled(provider.platform)) {
         continue;
       }
       const client = this.clientFor(provider.platform);
@@ -152,6 +163,11 @@ export class RefreshStreamCredentialUseCase {
     const provider = await this.providers.findById(connection.providerId);
     if (provider === null || !provider.enabled) {
       return this.degrade(connection, 'provider_unavailable');
+    }
+    // `STREAM_<PLATFORM>_ENABLED=false`: no request, no rotation and no state
+    // change, so a dummy local credential is never reported as degraded.
+    if (!this.platforms.isEnabled(provider.platform)) {
+      return connection;
     }
     const client = this.clientFor(provider.platform);
     if (client === undefined) {

@@ -21,6 +21,9 @@ export class PrismaAccountRepository implements AccountRepositoryPort {
         type: data.type satisfies PrismaAccount['type'],
         balance: data.balance ?? 0.0,
         currency: data.currency ?? 'USD',
+        ...(data.paymentDueDay !== undefined && {
+          paymentDueDay: data.paymentDueDay,
+        }),
       },
     });
 
@@ -67,6 +70,9 @@ export class PrismaAccountRepository implements AccountRepositoryPort {
           type: data.type satisfies PrismaAccount['type'],
         }),
         ...(data.balance !== undefined && { balance: data.balance }),
+        ...(data.paymentDueDay !== undefined && {
+          paymentDueDay: data.paymentDueDay,
+        }),
       },
     });
     return this.mapToDomain(raw);
@@ -154,6 +160,7 @@ export class PrismaAccountRepository implements AccountRepositoryPort {
       type: raw.type,
       balance: raw.balance,
       currency: raw.currency,
+      paymentDueDay: raw.paymentDueDay ?? null,
       createdAt: raw.createdAt,
       updatedAt: raw.updatedAt,
     });

@@ -23,6 +23,7 @@ export interface TransactionProps {
   amount: number;
   destinationAmount?: number | null;
   exchangeRate?: number | null;
+  recurringIncomeId?: string | null;
   type: TransactionType;
   date: Date;
   note?: string | null;
@@ -61,6 +62,9 @@ export class Transaction {
   }
   get exchangeRate(): number | null | undefined {
     return this.props.exchangeRate;
+  }
+  get recurringIncomeId(): string | null {
+    return this.props.recurringIncomeId ?? null;
   }
   get type(): TransactionType {
     return this.props.type;

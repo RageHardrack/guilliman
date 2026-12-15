@@ -15,6 +15,7 @@ const row = {
   amount: 50,
   destinationAmount: null,
   exchangeRate: null,
+  recurringIncomeId: null as string | null,
   type: 'EXPENSE',
   date: new Date('2026-11-01T00:00:00.000Z'),
   note: 'Supermercado',
@@ -236,6 +237,23 @@ describe('PrismaTransactionRepository', () => {
         orderBy: { date: 'desc' },
       });
       expect(list[0]).toBeInstanceOf(Transaction);
+    });
+
+    it('maps the recurringIncomeId link of a receipt (D5)', async () => {
+      prisma.transaction.findMany.mockResolvedValue([
+        { ...row, recurringIncomeId: 'ri-1' },
+      ]);
+
+      const list = await repository.findByUserId('user-1');
+
+      expect(list[0].toJSON().recurringIncomeId).toBe('ri-1');
+    });
+
+    it('keeps recurringIncomeId null on an unlinked transaction (D5)', async () => {
+      const list = await repository.findByUserId('user-1');
+
+      expect(list[0].recurringIncomeId).toBeNull();
+      expect(list[0].toJSON().recurringIncomeId).toBeNull();
     });
   });
 

@@ -13,6 +13,7 @@ const row = {
   type: 'CHECKING',
   balance: 1000,
   currency: 'PEN',
+  paymentDueDay: null as number | null,
   createdAt: new Date('2026-11-01T00:00:00.000Z'),
   updatedAt: new Date('2026-11-01T00:00:00.000Z'),
 };
@@ -107,6 +108,42 @@ describe('PrismaAccountRepository', () => {
       expect(account).toBeInstanceOf(Account);
       expect(account.userId).toBe('user-1');
     });
+
+    it('persists and returns paymentDueDay when provided (criterion 9)', async () => {
+      prisma.account.create.mockImplementation(
+        async (args: { data: Record<string, unknown> }) => ({
+          ...row,
+          ...args.data,
+        }),
+      );
+
+      const account = await repository.create({
+        userId: 'user-1',
+        name: 'Tarjeta BCP',
+        type: 'CREDIT_CARD',
+        paymentDueDay: 10,
+      });
+
+      expect(prisma.account.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ paymentDueDay: 10 }),
+      });
+      expect(account.paymentDueDay).toBe(10);
+    });
+
+    it('returns paymentDueDay null when the card was created without it (criterion 9)', async () => {
+      const account = await repository.create({
+        userId: 'user-1',
+        name: 'Tarjeta sin día',
+        type: 'CREDIT_CARD',
+      });
+
+      const created = prisma.account.create.mock.calls[0][0] as {
+        data: Record<string, unknown>;
+      };
+      expect(created.data).not.toHaveProperty('paymentDueDay');
+      expect(account.paymentDueDay).toBeNull();
+      expect(account.toJSON().paymentDueDay).toBeNull();
+    });
   });
 
   describe('S3 — a foreign or missing account is indistinguishable', () => {
@@ -160,6 +197,28 @@ describe('PrismaAccountRepository', () => {
         data: { name: 'Renamed' },
       });
       expect(account.name).toBe('Renamed');
+    });
+
+    it('update persists paymentDueDay (criterion 9)', async () => {
+      prisma.account.update.mockImplementation(
+        async (args: {
+          where: { id: string };
+          data: Record<string, unknown>;
+        }) => ({
+          ...row,
+          ...args.data,
+        }),
+      );
+
+      const account = await repository.update('acc-1', 'user-1', {
+        paymentDueDay: 12,
+      });
+
+      expect(prisma.account.update).toHaveBeenCalledWith({
+        where: { id: 'acc-1' },
+        data: { paymentDueDay: 12 },
+      });
+      expect(account.paymentDueDay).toBe(12);
     });
 
     it('delete on a foreign id 404s and never deletes', async () => {

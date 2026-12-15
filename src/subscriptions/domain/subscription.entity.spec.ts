@@ -119,6 +119,20 @@ describe('Subscription Entity', () => {
     );
   });
 
+  it('steps a CUSTOM subscription with no interval by 30 days (criterion 8)', () => {
+    const customSub = new Subscription({
+      userId: 'user-1',
+      accountId: 'acc-1',
+      name: 'Recarga de Gas',
+      amount: 50,
+      frequency: 'CUSTOM',
+      nextDueDate: new Date('2026-08-01'),
+    });
+    expect(customSub.calculateNextDueDate().toISOString().slice(0, 10)).toBe(
+      '2026-08-31',
+    );
+  });
+
   it('should throw error on invalid data', () => {
     expect(() => {
       new Subscription({

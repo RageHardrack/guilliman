@@ -28,6 +28,7 @@ import { TransactionsModule } from './transactions/transactions.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { PrismaModule } from './infrastructure/database/prisma/prisma.module';
+import { RecurringIncomesModule } from './recurring-incomes/recurring-incomes.module';
 import { TransactionTemplatesModule } from './transaction-templates/transaction-templates.module';
 
 @Module({
@@ -48,6 +49,7 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     CategoriesModule,
     BudgetsModule,
     SubscriptionsModule,
+    RecurringIncomesModule,
     TransactionsModule,
     TransactionTemplatesModule,
     GoalsModule,

@@ -410,11 +410,16 @@ Rules:
   balance or transaction change. A foreign `accountId` or `categoryId` answers `400` before any write.
 - `categoryId` must belong to the user and be an `INCOME` category (D7); an `EXPENSE` category
   answers `400` with `Referenced category must be an income category`, on `POST` and `PUT`.
-- `receive` accepts optional `receiptDate`, `receivedAmount` (defaults to the row `amount`),
-  `exchangeRate`, `accountId` (override) and `note` (default `Cobro recurrente: <name>`). Its
-  stored rate is resolved through `ResolveTransactionExchangeRateUseCase`: a USD receipt stores the
-  SUNAT PEN-per-USD buy rate, and a caller-sent rate always wins. `isActive` is not checked, for
-  parity with `POST /subscriptions/:id/pay`.
+- `receive` accepts optional `receiptDate`, `receivedAmount`, `exchangeRate`, `accountId`
+  (override) and `note` (default `Cobro recurrente: <name>`). When the income currency matches the
+  receiving account's currency, `receivedAmount` defaults to the row `amount`; when they differ,
+  `receivedAmount` (in the receiving account's currency) is required and its absence answers `400`
+  with `receivedAmount is required when the account currency differs from the income currency`,
+  writing nothing. The stored rate is resolved through `ResolveTransactionExchangeRateUseCase`
+  using the receiving account's currency (`POST /transactions` parity): an income into a USD
+  account stores the SUNAT PEN-per-USD buy rate, an income into a non-USD account stores no rate
+  by default, and a caller-sent rate always wins. `isActive` is not checked, for parity with
+  `POST /subscriptions/:id/pay`.
 - Transaction JSON (`GET/POST/PUT /api/v1/transactions`) includes `recurringIncomeId` (`null`
   when unlinked), so a receipt can be grouped back to its recurring income row (D5).
 

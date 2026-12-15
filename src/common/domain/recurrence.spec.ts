@@ -48,6 +48,29 @@ describe('advanceDueDate (criterion 8)', () => {
     );
   });
 
+  it('pins the base Date-overflow results for month-end and leap dates (d77c169)', () => {
+    // Expected values observed from the pre-existing Subscription.calculateNextDueDate
+    // at base commit d77c169; they are pinned, not assumed.
+    expect(dayOf(advanceDueDate('MONTHLY', null, from('2026-01-31')))).toBe(
+      '2026-03-03',
+    );
+    expect(dayOf(advanceDueDate('MONTHLY', null, from('2024-01-31')))).toBe(
+      '2024-03-02',
+    );
+    expect(dayOf(advanceDueDate('MONTHLY', null, from('2026-12-31')))).toBe(
+      '2027-01-31',
+    );
+    expect(dayOf(advanceDueDate('YEARLY', null, from('2024-02-29')))).toBe(
+      '2025-03-01',
+    );
+    expect(dayOf(advanceDueDate('BIMONTHLY', null, from('2026-01-31')))).toBe(
+      '2026-03-31',
+    );
+    expect(dayOf(advanceDueDate('CUSTOM', 30, from('2026-02-28')))).toBe(
+      '2026-03-30',
+    );
+  });
+
   it('does not mutate the input date', () => {
     const start = from('2026-08-15');
     const next = advanceDueDate('MONTHLY', null, start);

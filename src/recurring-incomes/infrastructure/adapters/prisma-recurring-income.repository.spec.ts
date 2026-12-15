@@ -114,7 +114,9 @@ describe('PrismaRecurringIncomeRepository', () => {
       },
       transaction: { delete: vi.fn() },
       account: {
-        findFirst: vi.fn().mockResolvedValue({ id: 'acc-pen', userId: 'user-1' }),
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ id: 'acc-pen', userId: 'user-1', currency: 'PEN' }),
       },
       category: {
         findFirst: vi
@@ -275,12 +277,20 @@ describe('PrismaRecurringIncomeRepository', () => {
 
   describe('criterion 4 — receive creates one INCOME transaction, increments the balance and advances the due date', () => {
     it('records the receipt with the row link and the default note', async () => {
+      prisma.account.findFirst.mockResolvedValue({
+        id: 'acc-pen',
+        userId: 'user-1',
+        currency: 'USD',
+      });
       const receiptDate = new Date('2026-12-10T12:00:00.000Z');
 
       const result = await repository.receive('ri-1', 'user-1', {
         receiptDate,
       });
 
+      expect(resolveExchangeRate.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ accountCurrency: 'USD', type: 'INCOME' }),
+      );
       expect(result.transactionId).toBe('tx-1');
       expect(interactiveTx.transaction.create).toHaveBeenCalledWith({
         data: {
@@ -332,6 +342,7 @@ describe('PrismaRecurringIncomeRepository', () => {
     it('PRESERVE: recording a receipt on an inactive row is allowed (parity with pay)', async () => {
       prisma.recurringIncome.findFirst.mockResolvedValue({
         ...row,
+        currency: 'PEN',
         isActive: false,
       });
 
@@ -393,8 +404,13 @@ describe('PrismaRecurringIncomeRepository', () => {
     });
   });
 
-  describe('criterion 7 — USD receipt stores the SUNAT PEN-per-USD buy rate', () => {
-    it('resolves the rate through ResolveTransactionExchangeRateUseCase and stores it on the INCOME transaction', async () => {
+  describe('criterion 7 — the receiving account currency decides the rate', () => {
+    it('USD→USD stores the SUNAT PEN-per-USD buy rate on the INCOME transaction', async () => {
+      prisma.account.findFirst.mockResolvedValue({
+        id: 'acc-pen',
+        userId: 'user-1',
+        currency: 'USD',
+      });
       const getBuyRate = vi.fn().mockResolvedValue(3.398);
       const findCurrency = vi.fn().mockResolvedValue('PEN');
       const useCase = new ResolveTransactionExchangeRateUseCase(
@@ -407,24 +423,88 @@ describe('PrismaRecurringIncomeRepository', () => {
       await repository.receive('ri-1', 'user-1', { receiptDate });
 
       expect(resolveExchangeRate.execute).not.toHaveBeenCalled();
+      expect(findCurrency).not.toHaveBeenCalled();
       expect(getBuyRate).toHaveBeenCalledWith(receiptDate);
       expect(interactiveTx.transaction.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           type: 'INCOME',
+          amount: 1000,
           exchangeRate: 3.398,
           recurringIncomeId: 'ri-1',
         }),
       });
     });
 
+    it('USD→PEN with receivedAmount stores that amount and no rate', async () => {
+      prisma.account.findFirst.mockResolvedValue({
+        id: 'acc-pen',
+        userId: 'user-1',
+        currency: 'PEN',
+      });
+      const getBuyRate = vi.fn().mockResolvedValue(3.398);
+      const findCurrency = vi.fn().mockResolvedValue('PEN');
+      const useCase = new ResolveTransactionExchangeRateUseCase(
+        { getBuyRate } as unknown as GetSunatBuyRateUseCase,
+        { findCurrency } as unknown as AccountCurrencyPort,
+      );
+      repository = buildRepository(useCase);
+
+      await repository.receive('ri-1', 'user-1', {
+        receiptDate: new Date('2026-11-16T12:00:00.000Z'),
+        receivedAmount: 3000,
+      });
+
+      expect(getBuyRate).not.toHaveBeenCalled();
+      expect(interactiveTx.transaction.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'INCOME',
+          accountId: 'acc-pen',
+          amount: 3000,
+          exchangeRate: null,
+          recurringIncomeId: 'ri-1',
+        }),
+      });
+      expect(interactiveTx.account.update).toHaveBeenCalledWith({
+        where: { id: 'acc-pen' },
+        data: { balance: { increment: 3000 } },
+      });
+    });
+
+    it('USD→PEN without receivedAmount answers 400 and writes nothing', async () => {
+      prisma.account.findFirst.mockResolvedValue({
+        id: 'acc-pen',
+        userId: 'user-1',
+        currency: 'PEN',
+      });
+
+      await expect(
+        repository.receive('ri-1', 'user-1', {
+          receiptDate: new Date('2026-11-16T12:00:00.000Z'),
+        }),
+      ).rejects.toThrow(
+        'receivedAmount is required when the account currency differs from the income currency',
+      );
+
+      expect(resolveExchangeRate.execute).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(interactiveTx.transaction.create).not.toHaveBeenCalled();
+      expect(interactiveTx.account.update).not.toHaveBeenCalled();
+      expect(interactiveTx.recurringIncome.update).not.toHaveBeenCalled();
+      expect(prisma.recurringIncome.update).not.toHaveBeenCalled();
+    });
+
     it('a caller-supplied rate wins and never asks SUNAT', async () => {
-      await repository.receive('ri-1', 'user-1', { exchangeRate: 3.42 });
+      await repository.receive('ri-1', 'user-1', {
+        receivedAmount: 3000,
+        exchangeRate: 3.42,
+      });
 
       expect(resolveExchangeRate.execute).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'INCOME',
+          accountId: 'acc-pen',
           exchangeRate: 3.42,
-          accountCurrency: 'USD',
+          accountCurrency: 'PEN',
         }),
       );
       expect(interactiveTx.transaction.create).toHaveBeenCalledWith({

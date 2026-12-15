@@ -131,25 +131,46 @@ export class PrismaRecurringIncomeRepository
     const receiptDate = options?.receiptDate || new Date();
     const nextDate = income.calculateNextDueDate();
     const targetAccountId = options?.accountId || income.accountId;
-    const receivedAmount =
-      options?.receivedAmount !== undefined && options.receivedAmount !== null
-        ? options.receivedAmount
-        : income.amount;
     const note = options?.note || `Cobro recurrente: ${income.name}`;
 
     // The alternative account arrives from the body: it must belong to the
     // token user before any transaction or balance movement is attempted.
-    await this.assertReferencesOwned({ accountId: targetAccountId }, userId);
+    const { accountCurrency } = await this.assertReferencesOwned(
+      { accountId: targetAccountId },
+      userId,
+    );
 
-    // D5/S3: the receipt's currency decides the SUNAT buy-rate rule, so a USD
-    // recurring income received into a PEN account still records PEN per USD.
+    // D5: the transaction amount is in the receiving account's currency. A
+    // cross-currency receipt must say how much landed; same-currency keeps the
+    // row amount as the default.
+    const normalize = (value: string | null | undefined): string =>
+      (value ?? '').trim().toUpperCase();
+    if (normalize(income.currency) !== normalize(accountCurrency)) {
+      if (
+        options?.receivedAmount === undefined ||
+        options.receivedAmount === null
+      ) {
+        throw new BadRequestException(
+          'receivedAmount is required when the account currency differs from the income currency',
+        );
+      }
+    }
+
+    const receivedAmount =
+      options?.receivedAmount !== undefined && options.receivedAmount !== null
+        ? options.receivedAmount
+        : income.amount;
+
+    // S3: the RECEIVING account's currency decides the SUNAT buy-rate rule
+    // (`POST /transactions` parity): a USD account income stores PEN per USD,
+    // any other account stores only what the caller sent (nothing by default).
     const exchangeRate = await this.resolveExchangeRate.execute({
       userId,
       accountId: targetAccountId,
       type: 'INCOME',
       exchangeRate: options?.exchangeRate,
       date: receiptDate,
-      accountCurrency: income.currency,
+      accountCurrency,
     });
 
     // Atomic transaction: create income transaction, increment account balance, advance due date
@@ -226,7 +247,9 @@ export class PrismaRecurringIncomeRepository
   private async assertReferencesOwned(
     references: { accountId?: string; categoryId?: string | null },
     userId: string,
-  ): Promise<void> {
+  ): Promise<{ accountCurrency: string | null }> {
+    let accountCurrency: string | null = null;
+
     if (references.accountId) {
       const account = await this.prisma.account.findFirst({
         where: { id: references.accountId, userId },
@@ -236,6 +259,7 @@ export class PrismaRecurringIncomeRepository
           'Referenced account does not belong to the user',
         );
       }
+      accountCurrency = account.currency;
     }
 
     if (references.categoryId) {
@@ -253,6 +277,8 @@ export class PrismaRecurringIncomeRepository
         );
       }
     }
+
+    return { accountCurrency };
   }
 
   private toDomain(record: RecurringIncomeRow): RecurringIncome {

@@ -3,8 +3,8 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, beforeEach, vi, type Mock } from 'vitest';
 
 import { RecurringIncome } from '../../domain/recurring-income.entity';
-import { PrismaRecurringIncomeRepository } from './prisma-recurring-income.repository';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service';
+import { PrismaRecurringIncomeRepository } from './prisma-recurring-income.repository';
 import { AccountCurrencyPort } from '../../../transactions/application/ports/account-currency.port';
 import { GetSunatBuyRateUseCase } from '../../../exchange-rates/application/use-cases/get-sunat-buy-rate.use-case';
 import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
@@ -54,7 +54,9 @@ interface OwnedRow {
 
 interface OwnerCheckDelegateDouble {
   findFirst: Mock<
-    (args: { where: { id: string; userId: string } }) => Promise<OwnedRow | null>
+    (args: {
+      where: { id: string; userId: string };
+    }) => Promise<OwnedRow | null>
   >;
 }
 
@@ -116,19 +118,28 @@ describe('PrismaRecurringIncomeRepository', () => {
       account: {
         findFirst: vi
           .fn()
-          .mockResolvedValue({ id: 'acc-pen', userId: 'user-1', currency: 'PEN' }),
+          .mockResolvedValue({
+            id: 'acc-pen',
+            userId: 'user-1',
+            currency: 'PEN',
+          }),
       },
       category: {
         findFirst: vi
           .fn()
-          .mockResolvedValue({ id: 'cat-income', userId: 'user-1', type: 'INCOME' }),
+          .mockResolvedValue({
+            id: 'cat-income',
+            userId: 'user-1',
+            type: 'INCOME',
+          }),
       },
       $transaction: vi.fn(async (fn) => fn(interactiveTx)),
     };
 
     resolveExchangeRate = {
-      execute: vi.fn(async (input: { exchangeRate?: number | null }) =>
-        input.exchangeRate ?? null,
+      execute: vi.fn(
+        async (input: { exchangeRate?: number | null }) =>
+          input.exchangeRate ?? null,
       ),
     };
 
@@ -251,18 +262,18 @@ describe('PrismaRecurringIncomeRepository', () => {
     it('findById, update, delete and receive answer 404 and never mutate', async () => {
       prisma.recurringIncome.findFirst.mockResolvedValue(null);
 
-      await expect(
-        repository.findById('ri-foreign', 'user-1'),
-      ).rejects.toThrow(NotFoundException);
+      await expect(repository.findById('ri-foreign', 'user-1')).rejects.toThrow(
+        NotFoundException,
+      );
       await expect(
         repository.update('ri-foreign', 'user-1', { name: 'Otro' }),
       ).rejects.toThrow(NotFoundException);
-      await expect(
-        repository.delete('ri-foreign', 'user-1'),
-      ).rejects.toThrow(NotFoundException);
-      await expect(
-        repository.receive('ri-foreign', 'user-1'),
-      ).rejects.toThrow(NotFoundException);
+      await expect(repository.delete('ri-foreign', 'user-1')).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(repository.receive('ri-foreign', 'user-1')).rejects.toThrow(
+        NotFoundException,
+      );
 
       expect(prisma.recurringIncome.findFirst).toHaveBeenCalledWith({
         where: { id: 'ri-foreign', userId: 'user-1' },

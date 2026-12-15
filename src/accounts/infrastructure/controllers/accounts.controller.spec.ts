@@ -1,5 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 

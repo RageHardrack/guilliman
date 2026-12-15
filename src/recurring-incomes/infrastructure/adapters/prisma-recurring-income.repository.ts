@@ -9,13 +9,13 @@ import {
   RecurrenceFrequency,
   RecurringIncome,
 } from '../../domain/recurring-income.entity';
+import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 import {
   CreateRecurringIncomeData,
   ReceiveIncomeOptions,
   RecurringIncomeRepositoryPort,
   UpdateRecurringIncomeData,
 } from '../../application/ports/recurring-income.repository.port';
-import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 type RecurringIncomeRow = {
   id: string;
@@ -35,9 +35,7 @@ type RecurringIncomeRow = {
 };
 
 @Injectable()
-export class PrismaRecurringIncomeRepository
-  implements RecurringIncomeRepositoryPort
-{
+export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositoryPort {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resolveExchangeRate: ResolveTransactionExchangeRateUseCase,

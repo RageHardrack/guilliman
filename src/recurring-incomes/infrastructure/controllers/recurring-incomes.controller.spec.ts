@@ -73,7 +73,10 @@ describe('RecurringIncomesController', () => {
     });
 
     it('creates with the token userId and ignores any userId in the body', async () => {
-      const result = await controller.create({ userId: 'token-user' }, createBody);
+      const result = await controller.create(
+        { userId: 'token-user' },
+        createBody,
+      );
 
       expect(repository.create).toHaveBeenCalledWith({
         userId: 'token-user',
@@ -94,7 +97,10 @@ describe('RecurringIncomesController', () => {
     });
 
     it('lists the token user rows, ignoring any query userId', async () => {
-      const result = await controller.findByUserId({ userId: 'token-user' }, 'body-user');
+      const result = await controller.findByUserId(
+        { userId: 'token-user' },
+        'body-user',
+      );
 
       expect(repository.findByUserId).toHaveBeenCalledWith('token-user');
       expect(result).toEqual([income.toJSON()]);
@@ -102,7 +108,11 @@ describe('RecurringIncomesController', () => {
 
     it('scopes read, update, delete and receive to the token userId', async () => {
       await controller.findById('ri-1', { userId: 'token-user' });
-      await controller.update('ri-1', { userId: 'token-user' }, { name: 'Otro' });
+      await controller.update(
+        'ri-1',
+        { userId: 'token-user' },
+        { name: 'Otro' },
+      );
       await controller.delete('ri-1', { userId: 'token-user' });
       await controller.receive('ri-1', { userId: 'token-user' });
 
@@ -138,7 +148,11 @@ describe('RecurringIncomesController', () => {
         controller.findById('ri-foreign', { userId: 'token-user' }),
       ).rejects.toThrow(NotFoundException);
       await expect(
-        controller.update('ri-foreign', { userId: 'token-user' }, { name: 'X' }),
+        controller.update(
+          'ri-foreign',
+          { userId: 'token-user' },
+          { name: 'X' },
+        ),
       ).rejects.toThrow(NotFoundException);
       await expect(
         controller.delete('ri-foreign', { userId: 'token-user' }),

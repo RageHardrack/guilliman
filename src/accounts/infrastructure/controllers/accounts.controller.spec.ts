@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
 import { describe, expect, it, beforeEach, vi } from 'vitest';
@@ -163,6 +163,89 @@ describe('AccountsController', () => {
     });
   });
 
+  describe('criterion 9 — paymentDueDay is persisted and returned (D11)', () => {
+    const cardWithDueDay = new Account({
+      id: 'acc-card',
+      userId: 'user-1',
+      name: 'Tarjeta BCP',
+      type: 'CREDIT_CARD',
+      balance: 0,
+      currency: 'PEN',
+      paymentDueDay: 10,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    it('POST with paymentDueDay 10 persists it and returns 10', async () => {
+      repository.create = vi.fn().mockResolvedValue(cardWithDueDay);
+
+      const result = await controller.create(
+        { userId: 'token-user' },
+        { ...createBody, type: 'CREDIT_CARD', paymentDueDay: 10 },
+      );
+
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentDueDay: 10 }),
+      );
+      expect(result.paymentDueDay).toBe(10);
+    });
+
+    it('POST without paymentDueDay returns null', async () => {
+      const result = await controller.create(
+        { userId: 'token-user' },
+        { ...createBody, type: 'CREDIT_CARD' },
+      );
+
+      expect(result.paymentDueDay).toBeNull();
+    });
+
+    it.each([0, 32])(
+      'POST with an out-of-range paymentDueDay %i answers 400 and writes nothing',
+      async (day) => {
+        await expect(
+          controller.create(
+            { userId: 'token-user' },
+            { ...createBody, type: 'CREDIT_CARD', paymentDueDay: day },
+          ),
+        ).rejects.toThrow(BadRequestException);
+        expect(repository.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([0, 32])(
+      'PUT with an out-of-range paymentDueDay %i answers 400 and writes nothing',
+      async (day) => {
+        await expect(
+          controller.update(
+            'acc-1',
+            { userId: 'token-user' },
+            { paymentDueDay: day },
+          ),
+        ).rejects.toThrow(BadRequestException);
+        expect(repository.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('PUT with paymentDueDay 31 persists and returns it', async () => {
+      repository.update = vi
+        .fn()
+        .mockResolvedValue(
+          new Account({ ...cardWithDueDay.toJSON(), paymentDueDay: 31 }),
+        );
+
+      const result = await controller.update(
+        'acc-card',
+        { userId: 'token-user' },
+        { paymentDueDay: 31 },
+      );
+
+      expect(repository.update).toHaveBeenCalledWith('acc-card', 'token-user', {
+        paymentDueDay: 31,
+      });
+      expect(result.paymentDueDay).toBe(31);
+    });
+  });
+
   describe('response contract preserved', () => {
     it('GET :id returns the account JSON shape', async () => {
       const result = await controller.findById('acc-1', {
@@ -176,6 +259,7 @@ describe('AccountsController', () => {
         type: 'CHECKING',
         balance: 1000,
         currency: 'PEN',
+        paymentDueDay: null,
         createdAt: mockAccount.createdAt,
         updatedAt: mockAccount.updatedAt,
       });

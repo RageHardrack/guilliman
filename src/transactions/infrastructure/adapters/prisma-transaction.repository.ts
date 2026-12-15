@@ -326,6 +326,7 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
       amount: raw.amount,
       destinationAmount: raw.destinationAmount,
       exchangeRate: raw.exchangeRate,
+      recurringIncomeId: raw.recurringIncomeId,
       type: raw.type,
       date: raw.date,
       note: raw.note,

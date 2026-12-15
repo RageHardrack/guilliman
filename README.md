@@ -292,6 +292,7 @@ src/
 ├── goals/              # Savings goals with direct deposits/withdrawals
 ├── loans/              # Loans and debts with payments and banking impact
 ├── subscriptions/      # Subscriptions and recurring payments
+├── recurring-incomes/  # Recurring income sources and receipts
 ├── transactions/       # Transaction entry and SUNAT metadata
 ├── transaction-templates/ # Expense/income/transfer templates for fast entry
 ├── exchange-rates/     # Official SUNAT (USD→PEN, buy rate by day) and BCV (USD→VES) rates
@@ -311,7 +312,7 @@ src/
 
 ### Financial Data Ownership
 
-The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans`, `tax`, `subscriptions`, and `transaction-templates` routes require `Authorization: Bearer <JWT>`. The user always comes from the token, never from the URL or the body.
+The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans`, `tax`, `subscriptions`, `recurring-incomes`, and `transaction-templates` routes require `Authorization: Bearer <JWT>`. The user always comes from the token, never from the URL or the body.
 
 | Case                                                                                     | Response                            |
 | ---------------------------------------------------------------------------------------- | ----------------------------------- |
@@ -385,6 +386,44 @@ An `INCOME` created on an account whose currency is USD is stored with SUNAT's o
 | SUNAT unreachable                                            | The transaction is still created with no rate and a warning is logged; nothing is retried or backfilled, so set the rate on that row by hand |
 
 Both ingest paths share the rule: REST `POST /transactions` (which is what Tique calls, so the frontend needs no change) and the stdio `tique_create_transaction`. The rate lives in memory only as a per-day cache; there is no rate-history table and no schema change. Updating a transaction never re-fetches the rate — change `exchangeRate` explicitly if the date or amount changes.
+
+### Recurring Incomes (`/api/v1/recurring-incomes`)
+
+Recurring income is its own entity (D1), the income sibling of a subscription: same recurrence
+rules, same `advanceDueDate` step, plus `isEstimated` to flag a manual estimate instead of a
+fixed amount (D2). All routes require a JWT and the owner always comes from the token, never
+from the body or the query.
+
+| Method | Route            | Description                                                                                                                          |
+| ------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/recurring-incomes`         | The user's rows, `nextDueDate` ascending (query `userId` accepted and ignored)                                            |
+| POST   | `/recurring-incomes`         | Create (`accountId`, `name`, `amount`, `nextDueDate`, optional `categoryId`, `isEstimated`, `currency`, `frequency`, `customIntervalDays`); `201` with the created row |
+| GET    | `/recurring-incomes/:id`     | Detail; a foreign or missing id answers `404` and changes nothing                                                         |
+| PUT    | `/recurring-incomes/:id`     | Partial update; a foreign or missing id answers `404`                                                                    |
+| POST   | `/recurring-incomes/:id/receive` | **Registrar cobro**: creates one `INCOME` transaction linked by `recurringIncomeId` (D5), increments the account balance, advances `nextDueDate`, returns `{ transactionId, recurringIncome }` |
+| DELETE | `/recurring-incomes/:id`     | Delete; the row goes away and its income transactions stay with `recurringIncomeId = null` (`ON DELETE SET NULL`, D5)    |
+
+Rules:
+
+- Defaults: `currency = "USD"`, `frequency = "MONTHLY"`, `isEstimated = false`, `isActive = true`.
+- A foreign or missing id answers `404` for `GET`, `PUT`, `DELETE` and `receive`, with no row,
+  balance or transaction change. A foreign `accountId` or `categoryId` answers `400` before any write.
+- `categoryId` must belong to the user and be an `INCOME` category (D7); an `EXPENSE` category
+  answers `400` with `Referenced category must be an income category`, on `POST` and `PUT`.
+- `receive` accepts optional `receiptDate`, `receivedAmount` (defaults to the row `amount`),
+  `exchangeRate`, `accountId` (override) and `note` (default `Cobro recurrente: <name>`). Its
+  stored rate is resolved through `ResolveTransactionExchangeRateUseCase`: a USD receipt stores the
+  SUNAT PEN-per-USD buy rate, and a caller-sent rate always wins. `isActive` is not checked, for
+  parity with `POST /subscriptions/:id/pay`.
+- Transaction JSON (`GET/POST/PUT /api/v1/transactions`) includes `recurringIncomeId` (`null`
+  when unlinked), so a receipt can be grouped back to its recurring income row (D5).
+
+### Accounts and the card due day (`/api/v1/accounts`)
+
+`POST /api/v1/accounts` and `PUT /api/v1/accounts/:id` accept and return `paymentDueDay` (D11),
+the day of the month (1-31) a credit card bill is due, or `null` when unset. An account created
+without it returns `null`; an out-of-range value (`0`, `32`, a non-integer) answers `400` before
+any write. Only `paymentDueDay` is persisted in v1; other card scheduling fields stay in Tique.
 
 ### Transaction Templates (`/api/v1/transaction-templates`)
 

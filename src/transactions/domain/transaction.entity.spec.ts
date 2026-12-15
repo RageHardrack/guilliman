@@ -82,6 +82,15 @@ describe('Transaction Domain Entity', () => {
       expect(transaction.taxWithholdingAmount).toBe(0);
     });
 
+    it('exposes recurringIncomeId for a linked recurring receipt (D5)', () => {
+      const linked = new Transaction({ ...base, recurringIncomeId: 'ri-1' });
+      const unlinked = new Transaction(base);
+
+      expect(linked.recurringIncomeId).toBe('ri-1');
+      expect(linked.toJSON().recurringIncomeId).toBe('ri-1');
+      expect(unlinked.recurringIncomeId).toBeNull();
+    });
+
     it('returns the tax fields it was given', () => {
       const transaction = new Transaction({
         ...base,

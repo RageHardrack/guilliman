@@ -43,4 +43,14 @@ export class CreateAccountDto {
     default: 'USD',
   })
   currency?: string;
+
+  @ApiPropertyOptional({
+    example: 10,
+    description:
+      'Día del mes (1-31) en que vence el pago de la tarjeta de crédito; null si no aplica (D11)',
+    minimum: 1,
+    maximum: 31,
+    nullable: true,
+  })
+  paymentDueDay?: number | null;
 }

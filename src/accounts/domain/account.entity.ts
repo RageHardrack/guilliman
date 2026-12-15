@@ -8,6 +8,7 @@ export interface AccountProps {
   type: AccountType;
   balance: number;
   currency: string;
+  paymentDueDay?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -33,6 +34,9 @@ export class Account {
   get currency(): string {
     return this.props.currency;
   }
+  get paymentDueDay(): number | null {
+    return this.props.paymentDueDay ?? null;
+  }
   get createdAt(): Date {
     return this.props.createdAt;
   }
@@ -41,6 +45,6 @@ export class Account {
   }
 
   toJSON(): AccountProps {
-    return { ...this.props };
+    return { ...this.props, paymentDueDay: this.paymentDueDay };
   }
 }

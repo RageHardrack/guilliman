@@ -104,6 +104,7 @@ model User {
   transactions         Transaction[]
   budgets              Budget[]
   subscriptions        Subscription[]
+  recurringIncomes     RecurringIncome[]
   savingsGoals         SavingsGoal[]
   loans                Loan[]
   transactionTemplates TransactionTemplate[]
@@ -139,12 +140,14 @@ model Account {
   type                         AccountType           @default(CHECKING)
   balance                      Float                 @default(0.0)
   currency                     String                @default("USD")
+  paymentDueDay                Int?
   createdAt                    DateTime              @default(now())
   updatedAt                    DateTime              @updatedAt
   user                         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions                 Transaction[]         @relation("SourceAccount")
   destinationTransactions      Transaction[]         @relation("DestinationAccount")
   subscriptions                Subscription[]
+  recurringIncomes             RecurringIncome[]
   templateSourceTemplates      TransactionTemplate[] @relation("TemplateSourceAccount")
   templateDestinationTemplates TransactionTemplate[] @relation("TemplateDestinationAccount")
 
@@ -170,6 +173,7 @@ model Category {
   transactions         Transaction[]
   budgets              Budget[]
   subscriptions        Subscription[]
+  recurringIncomes     RecurringIncome[]
   transactionTemplates TransactionTemplate[]
 
   @@map("categories")
@@ -212,6 +216,30 @@ model Subscription {
   @@map("subscriptions")
 }
 
+model RecurringIncome {
+  id                 String              @id @default(uuid())
+  userId             String
+  accountId          String
+  categoryId         String?
+  name               String
+  amount             Float
+  isEstimated        Boolean             @default(false)
+  currency           String              @default("USD")
+  frequency          RecurrenceFrequency @default(MONTHLY)
+  customIntervalDays Int?
+  nextDueDate        DateTime
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account            Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  category           Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  transactions       Transaction[]
+
+  @@index([userId])
+  @@map("recurring_incomes")
+}
+
 model Transaction {
   id                   String          @id @default(uuid())
   userId               String
@@ -221,6 +249,7 @@ model Transaction {
   amount               Float
   destinationAmount    Float?
   exchangeRate         Float?
+  recurringIncomeId    String?
   type                 TransactionType @default(EXPENSE)
   date                 DateTime        @default(now())
   note                 String?
@@ -232,13 +261,15 @@ model Transaction {
   taxWithholdingAmount Float?           @default(0.0)
   taxDeductionType     TaxDeductionType @default(NONE)
 
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  account            Account   @relation("SourceAccount", fields: [accountId], references: [id], onDelete: Cascade)
-  destinationAccount Account?  @relation("DestinationAccount", fields: [destinationAccountId], references: [id], onDelete: SetNull)
-  category           Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account            Account          @relation("SourceAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  destinationAccount Account?         @relation("DestinationAccount", fields: [destinationAccountId], references: [id], onDelete: SetNull)
+  category           Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  recurringIncome    RecurringIncome? @relation(fields: [recurringIncomeId], references: [id], onDelete: SetNull)
 
+  @@index([recurringIncomeId])
   @@map("transactions")
 }
 

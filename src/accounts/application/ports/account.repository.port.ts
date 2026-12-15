@@ -6,6 +6,7 @@ export interface CreateAccountData {
   type: AccountProps['type'];
   balance?: number;
   currency?: string;
+  paymentDueDay?: number | null;
 }
 
 /**

@@ -174,6 +174,85 @@ GITHUB_WEBHOOK_ALLOW_UNSIGNED="false" # Local development only: "true" accepts u
 
 ---
 
+## 🔴 Stream Hub (unreleased, `feat/stream-hub`)
+
+Guilliman becomes the single owner of stream connectivity for the Overlay: it holds each platform's
+credentials and transport, normalizes every chat message and alert into one shape, and republishes
+them on one authenticated, resumable SSE feed. The overlay only displays what the feed gives it and
+knows nothing about Twitch, YouTube or Kick. The driving spec is
+[Guilliman Stream Hub — Spec v1](https://github.com/RageHardrack/lascar/blob/main/docs/specs/guilliman-stream-hub-spec-v1.md);
+Phase 1 is Twitch, and YouTube and Kick are additive later phases behind the same ports.
+
+| Route | Purpose | Auth |
+| --- | --- | --- |
+| `POST /streaming/providers`, `GET /streaming/providers`, `GET/PATCH/DELETE /streaming/providers/:platform` | Register a platform's client id, client secret and webhook secret; rotate, enable/disable, read the masked view, delete | JWT + `ADMIN` |
+| `POST /streaming/providers/:platform/authorize` | Start the connect flow; answers the platform's authorize URL and a single-use `state` | JWT + `ADMIN` |
+| `GET /streaming/oauth/callback/:platform` | The platform redirects the browser here; validates `state`, exchanges the code and stores the tokens encrypted | `state` |
+| `GET /streaming/connections`, `DELETE /streaming/connections/:platform` | Connection state per platform (never a token) and revoke | JWT + `ADMIN` |
+| `POST/GET /streaming/tokens`, `DELETE /streaming/tokens/:id` | Mint (plaintext shown once), list and revoke `ovft_` overlay feed tokens, hashed at rest | JWT + `ADMIN` |
+| `GET /streaming/feed` | The SSE feed: `retry:`, `event: status|chat|alert|heartbeat`, `<epoch>-<seq>` ids, `Last-Event-ID` resume | overlay feed token |
+| `GET /streaming/status` | Per-platform state, transport, last delivery, subscription counts, feed counters | JWT + `ADMIN` |
+| `GET /streaming/probe` | Public, finite probe for `blackbox_exporter` and Uptime Kuma: platform state names only | public |
+| `POST /webhooks/twitch` | Twitch EventSub deliveries: HMAC-SHA256 verified over the raw bytes, no unsigned mode | Twitch signature |
+
+The feed drops the oldest **chat** when a client falls behind and never drops an **alert** (it closes
+a slow consumer and the client resumes from the buffer); duplicate deliveries are resolved inside
+Guilliman, so the overlay renders an act once.
+
+### Environment (names only)
+
+```env
+STREAM_TOKEN_ENCRYPTION_KEY="<base64, exactly 32 bytes>" # the only stream secret in env
+STREAM_TOKEN_ENCRYPTION_KEY_ID="v1"
+STREAM_TOKEN_ENCRYPTION_PREVIOUS_KEYS="v0:<base64>"     # optional, for key rotation
+STREAM_PUBLIC_BASE_URL="https://api.your-domain.com"    # derives the OAuth and webhook callbacks
+STREAM_TWITCH_ENABLED=true                              # false = no outbound Twitch call at all
+STREAM_WEBHOOK_MAX_SKEW_SECONDS=600
+STREAM_SUBSCRIPTION_RECONCILE_SECONDS=600
+STREAM_FEED_ALLOWED_ORIGINS="https://overlay.your-domain.com"
+STREAM_FEED_HEARTBEAT_SECONDS=15
+STREAM_FEED_MAX_CLIENTS=8
+# optional tuning: STREAM_FEED_BUFFER_SIZE, STREAM_FEED_CLIENT_QUEUE, STREAM_FEED_RETRY_MS,
+# STREAM_FEED_REPLAY_ON_RESYNC, STREAM_DEDUPE_TTL_SECONDS, STREAM_DEDUPE_MAX_ENTRIES,
+# STREAM_ACT_HOLD_MS, STREAM_ACT_LEDGER_TTL_SECONDS
+```
+
+`STREAM_TWITCH_ENABLED` (default `true`, read lazily by `StreamPlatformSwitch`) switches a platform
+off for a whole process: with `false` Guilliman mints no app access token, reconciles no Helix
+subscription, validates and refreshes no credential, and `POST /streaming/providers/twitch/authorize`
+(and the OAuth callback) answer `503 {status:'error',reason:'platform_disabled'}`. Nothing inbound
+changes — signed webhooks are still verified with the stored secret and ingested, the feed keeps
+publishing, and `probe`/`status` keep reporting the stored state. That is the local loop's switch
+(`docs/guides/stream-hub-local-testing.md`): dummy seeded credentials never degrade the connection.
+`STREAM_YOUTUBE_ENABLED` and `STREAM_KICK_ENABLED` are read by the same switch when those phases land.
+
+Platform credentials never live in env: they are `stream_providers` rows written through the admin
+API, which is what makes onboarding a platform a runtime step instead of a deploy. A missing or
+malformed encryption key logs one warning at boot and the registry answers `503` instead of storing
+a plaintext secret.
+
+### Replaying a Twitch webhook locally
+
+Recorded EventSub fixtures live next to the Twitch adapter
+(`src/streaming/infrastructure/adapters/twitch/__fixtures__/webhook/`). The replay script signs one
+exactly the way Twitch does — HMAC-SHA256 over `message-id + timestamp + raw body` — and posts the
+recorded bytes, so the signature guard, the normalizer and the dedupe path run without a public
+callback or a tunnel:
+
+```bash
+export STREAM_WEBHOOK_REPLAY_SECRET="<the webhookSecret you registered locally>"
+bun run stream:webhook-replay --fixture chat-message \
+  --url http://localhost:3000/api/v1/webhooks/twitch
+```
+
+`--fixture` accepts every name in `notifications.json` plus `verification` and `revocation`.
+`--skew 900` posts a timestamp 15 minutes old and `--tamper` flips one body byte after signing: both
+must answer `401` and publish nothing. Register the local provider first with `POST
+/api/v1/streaming/providers` (Twitch, your client id/secret, and a webhook secret you choose), then
+`POST /api/v1/streaming/providers/twitch/authorize` and finish the consent to connect the channel.
+
+---
+
 ## 📖 Interactive Documentation (Swagger / OpenAPI)
 
 Swagger is **opt-in**: it is served only when `SWAGGER_ENABLED=true`. Any other value, or an unset
@@ -213,6 +292,7 @@ src/
 ├── goals/              # Savings goals with direct deposits/withdrawals
 ├── loans/              # Loans and debts with payments and banking impact
 ├── subscriptions/      # Subscriptions and recurring payments
+├── recurring-incomes/  # Recurring income sources and receipts
 ├── transactions/       # Transaction entry and SUNAT metadata
 ├── transaction-templates/ # Expense/income/transfer templates for fast entry
 ├── exchange-rates/     # Official SUNAT (USD→PEN, buy rate by day) and BCV (USD→VES) rates
@@ -232,7 +312,7 @@ src/
 
 ### Financial Data Ownership
 
-The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans`, `tax`, `subscriptions`, and `transaction-templates` routes require `Authorization: Bearer <JWT>`. The user always comes from the token, never from the URL or the body.
+The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans`, `tax`, `subscriptions`, `recurring-incomes`, and `transaction-templates` routes require `Authorization: Bearer <JWT>`. The user always comes from the token, never from the URL or the body.
 
 | Case                                                                                     | Response                            |
 | ---------------------------------------------------------------------------------------- | ----------------------------------- |
@@ -284,10 +364,12 @@ Both routes take an optional `year`, bounded exactly like the MCP `fiscal_year` 
 
 Public endpoint for uptime monitors (Uptime Kuma on the monitoring VPS). It runs `SELECT 1` against PostgreSQL and counts a probe slower than 2 seconds as down, so a monitor never hangs.
 
-| Database           | Status | Body                                              |
-| ------------------ | ------ | ------------------------------------------------- |
-| Answers            | `200`  | `{"status":"ok","checks":{"database":"up"}}`      |
-| Fails or times out | `503`  | `{"status":"error","checks":{"database":"down"}}` |
+| Database           | Streaming                      | Status | Body                                                                     |
+| ------------------ | ------------------------------ | ------ | ------------------------------------------------------------------------ |
+| Answers            | `up`, `degraded` or `disabled` | `200`  | `{"status":"ok","checks":{"database":"up","streaming":"disabled"}}`      |
+| Fails or times out | any of the three               | `503`  | `{"status":"error","checks":{"database":"down","streaming":"disabled"}}` |
+
+`checks.streaming` is the stream hub state: `up` when a platform's desired EventSub set is fully `enabled`, `degraded` while it is not there yet (or when the state could not be read), and `disabled` with no connected platform — the day-1 state, with `STREAM_TWITCH_ENABLED=false` and no provider row. It never changes `status` or the HTTP code: those mean database liveness only, so a stream outage does not trip the Uptime Kuma keyword monitor (`"status":"ok"`).
 
 The response carries `Cache-Control: no-store` and never includes error details. Redis is not checked because the API does not use it.
 
@@ -304,6 +386,49 @@ An `INCOME` created on an account whose currency is USD is stored with SUNAT's o
 | SUNAT unreachable                                            | The transaction is still created with no rate and a warning is logged; nothing is retried or backfilled, so set the rate on that row by hand |
 
 Both ingest paths share the rule: REST `POST /transactions` (which is what Tique calls, so the frontend needs no change) and the stdio `tique_create_transaction`. The rate lives in memory only as a per-day cache; there is no rate-history table and no schema change. Updating a transaction never re-fetches the rate — change `exchangeRate` explicitly if the date or amount changes.
+
+### Recurring Incomes (`/api/v1/recurring-incomes`)
+
+Recurring income is its own entity (D1), the income sibling of a subscription: same recurrence
+rules, same `advanceDueDate` step, plus `isEstimated` to flag a manual estimate instead of a
+fixed amount (D2). All routes require a JWT and the owner always comes from the token, never
+from the body or the query.
+
+| Method | Route            | Description                                                                                                                          |
+| ------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/recurring-incomes`         | The user's rows, `nextDueDate` ascending (query `userId` accepted and ignored)                                            |
+| POST   | `/recurring-incomes`         | Create (`accountId`, `name`, `amount`, `nextDueDate`, optional `categoryId`, `isEstimated`, `currency`, `frequency`, `customIntervalDays`); `201` with the created row |
+| GET    | `/recurring-incomes/:id`     | Detail; a foreign or missing id answers `404` and changes nothing                                                         |
+| PUT    | `/recurring-incomes/:id`     | Partial update; a foreign or missing id answers `404`                                                                    |
+| POST   | `/recurring-incomes/:id/receive` | **Registrar cobro**: creates one `INCOME` transaction linked by `recurringIncomeId` (D5), increments the account balance, advances `nextDueDate`, returns `{ transactionId, recurringIncome }` |
+| DELETE | `/recurring-incomes/:id`     | Delete; the row goes away and its income transactions stay with `recurringIncomeId = null` (`ON DELETE SET NULL`, D5)    |
+
+Rules:
+
+- Defaults: `currency = "USD"`, `frequency = "MONTHLY"`, `isEstimated = false`, `isActive = true`.
+- A foreign or missing id answers `404` for `GET`, `PUT`, `DELETE` and `receive`, with no row,
+  balance or transaction change. A foreign `accountId` or `categoryId` answers `400` before any write.
+- `categoryId` must belong to the user and be an `INCOME` category (D7); an `EXPENSE` category
+  answers `400` with `Referenced category must be an income category`, on `POST` and `PUT`.
+- `receive` accepts optional `receiptDate`, `receivedAmount`, `exchangeRate`, `accountId`
+  (override) and `note` (default `Cobro recurrente: <name>`). When the income currency matches the
+  receiving account's currency, `receivedAmount` defaults to the row `amount`; when they differ,
+  `receivedAmount` (in the receiving account's currency) is required and its absence answers `400`
+  with `receivedAmount is required when the account currency differs from the income currency`,
+  writing nothing. The stored rate is resolved through `ResolveTransactionExchangeRateUseCase`
+  using the receiving account's currency (`POST /transactions` parity): an income into a USD
+  account stores the SUNAT PEN-per-USD buy rate, an income into a non-USD account stores no rate
+  by default, and a caller-sent rate always wins. `isActive` is not checked, for parity with
+  `POST /subscriptions/:id/pay`.
+- Transaction JSON (`GET/POST/PUT /api/v1/transactions`) includes `recurringIncomeId` (`null`
+  when unlinked), so a receipt can be grouped back to its recurring income row (D5).
+
+### Accounts and the card due day (`/api/v1/accounts`)
+
+`POST /api/v1/accounts` and `PUT /api/v1/accounts/:id` accept and return `paymentDueDay` (D11),
+the day of the month (1-31) a credit card bill is due, or `null` when unset. An account created
+without it returns `null`; an out-of-range value (`0`, `32`, a non-integer) answers `400` before
+any write. Only `paymentDueDay` is persisted in v1; other card scheduling fields stay in Tique.
 
 ### Transaction Templates (`/api/v1/transaction-templates`)
 

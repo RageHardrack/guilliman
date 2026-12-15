@@ -15,6 +15,7 @@ import {
   Put,
   Query,
   UseGuards,
+  BadRequestException,
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
@@ -39,6 +40,8 @@ export class AccountsController {
     @CurrentUser() user: { userId: string },
     @Body() dto: CreateAccountDto,
   ) {
+    this.assertValidPaymentDueDay(dto.paymentDueDay);
+
     // userId always comes from the JWT; any userId in the body is ignored.
     const { userId: _ignoredUserId, ...data } = dto;
     const account = await this.accountRepository.create({
@@ -94,6 +97,8 @@ export class AccountsController {
     @CurrentUser() user: { userId: string },
     @Body() dto: UpdateAccountDto,
   ) {
+    this.assertValidPaymentDueDay(dto.paymentDueDay);
+
     const account = await this.accountRepository.update(id, user.userId, dto);
     return account.toJSON();
   }
@@ -112,6 +117,27 @@ export class AccountsController {
   ) {
     const success = await this.accountRepository.delete(id, user.userId);
     return { success };
+  }
+
+  /**
+   * The app registers no global ValidationPipe, so the D11 day range is
+   * enforced here before any write: 1-31, or null/undefined to leave it unset.
+   */
+  private assertValidPaymentDueDay(
+    paymentDueDay: number | null | undefined,
+  ): void {
+    if (paymentDueDay === undefined || paymentDueDay === null) {
+      return;
+    }
+    if (
+      !Number.isInteger(paymentDueDay) ||
+      paymentDueDay < 1 ||
+      paymentDueDay > 31
+    ) {
+      throw new BadRequestException(
+        'paymentDueDay must be an integer between 1 and 31',
+      );
+    }
   }
 
   @Post(':id/reconcile')

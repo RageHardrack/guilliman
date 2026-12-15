@@ -28,4 +28,14 @@ export class UpdateAccountDto {
     description: 'Saldo actual o ajustado',
   })
   balance?: number;
+
+  @ApiPropertyOptional({
+    example: 10,
+    description:
+      'Día del mes (1-31) en que vence el pago de la tarjeta de crédito; null para borrarlo (D11)',
+    minimum: 1,
+    maximum: 31,
+    nullable: true,
+  })
+  paymentDueDay?: number | null;
 }

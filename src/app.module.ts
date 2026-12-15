@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 
 import { AppService } from './app.service';
 import { McpModule } from './mcp/mcp.module';
@@ -21,11 +22,13 @@ import { DiscordModule } from './discord/discord.module';
 import { AccountsModule } from './accounts/accounts.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
+import { StreamingModule } from './streaming/streaming.module';
 import { CategoriesModule } from './categories/categories.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { PrismaModule } from './infrastructure/database/prisma/prisma.module';
+import { RecurringIncomesModule } from './recurring-incomes/recurring-incomes.module';
 import { TransactionTemplatesModule } from './transaction-templates/transaction-templates.module';
 
 @Module({
@@ -33,6 +36,10 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    // The one scheduler host of the app (A3/F1): a second
+    // `ScheduleModule.forRoot()` anywhere in the graph makes @nestjs/core
+    // explore every `@Cron` once per host, so each job runs twice.
+    ScheduleModule.forRoot(),
     LeonModule,
     PrismaModule,
     UsersModule,
@@ -42,6 +49,7 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     CategoriesModule,
     BudgetsModule,
     SubscriptionsModule,
+    RecurringIncomesModule,
     TransactionsModule,
     TransactionTemplatesModule,
     GoalsModule,
@@ -56,6 +64,7 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     McpModule,
     DiscordModule,
     WebhooksModule,
+    StreamingModule,
     HealthModule,
   ],
   controllers: [AppController],

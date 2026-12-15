@@ -1,0 +1,33 @@
+{
+  "webhook_callback_verification": {
+    "challenge": "pogchamp-challenge-8f2c1d",
+    "subscription": {
+      "id": "sub-chat-message",
+      "status": "webhook_callback_verification_pending",
+      "type": "channel.chat.message",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "transport": {
+        "method": "webhook",
+        "callback": "https://api.example.test/api/v1/webhooks/twitch"
+      },
+      "created_at": "2026-12-09T23:00:00Z",
+      "cost": 0
+    }
+  },
+  "revocation": {
+    "subscription": {
+      "id": "sub-chat-message",
+      "status": "authorization_revoked",
+      "type": "channel.chat.message",
+      "version": "1",
+      "condition": { "broadcaster_user_id": "12345", "user_id": "12345" },
+      "transport": {
+        "method": "webhook",
+        "callback": "https://api.example.test/api/v1/webhooks/twitch"
+      },
+      "created_at": "2026-12-09T23:00:00Z",
+      "cost": 0
+    }
+  }
+}

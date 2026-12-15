@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 
 import { BcvRateProvider } from './infrastructure/providers/bcv-rate.provider';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
@@ -14,8 +13,9 @@ import { GetExchangeRatesUseCase } from './application/use-cases/get-exchange-ra
 import { SyncOfficialRatesUseCase } from './application/use-cases/sync-official-rates.use-case';
 import { PrismaExchangeRateRepository } from './infrastructure/adapters/prisma-exchange-rate.repository';
 
+// The scheduler host is AppModule (A3/F1): this module only declares its `@Cron`
+// handler. A `forRoot()` here would explore every cron in the app a second time.
 @Module({
-  imports: [ScheduleModule.forRoot()],
   controllers: [ExchangeRatesController],
   providers: [
     PrismaService,

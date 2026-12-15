@@ -104,6 +104,7 @@ model User {
   transactions         Transaction[]
   budgets              Budget[]
   subscriptions        Subscription[]
+  recurringIncomes     RecurringIncome[]
   savingsGoals         SavingsGoal[]
   loans                Loan[]
   transactionTemplates TransactionTemplate[]
@@ -139,12 +140,14 @@ model Account {
   type                         AccountType           @default(CHECKING)
   balance                      Float                 @default(0.0)
   currency                     String                @default("USD")
+  paymentDueDay                Int?
   createdAt                    DateTime              @default(now())
   updatedAt                    DateTime              @updatedAt
   user                         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions                 Transaction[]         @relation("SourceAccount")
   destinationTransactions      Transaction[]         @relation("DestinationAccount")
   subscriptions                Subscription[]
+  recurringIncomes             RecurringIncome[]
   templateSourceTemplates      TransactionTemplate[] @relation("TemplateSourceAccount")
   templateDestinationTemplates TransactionTemplate[] @relation("TemplateDestinationAccount")
 
@@ -170,6 +173,7 @@ model Category {
   transactions         Transaction[]
   budgets              Budget[]
   subscriptions        Subscription[]
+  recurringIncomes     RecurringIncome[]
   transactionTemplates TransactionTemplate[]
 
   @@map("categories")
@@ -212,6 +216,30 @@ model Subscription {
   @@map("subscriptions")
 }
 
+model RecurringIncome {
+  id                 String              @id @default(uuid())
+  userId             String
+  accountId          String
+  categoryId         String?
+  name               String
+  amount             Float
+  isEstimated        Boolean             @default(false)
+  currency           String              @default("USD")
+  frequency          RecurrenceFrequency @default(MONTHLY)
+  customIntervalDays Int?
+  nextDueDate        DateTime
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account            Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  category           Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  transactions       Transaction[]
+
+  @@index([userId])
+  @@map("recurring_incomes")
+}
+
 model Transaction {
   id                   String          @id @default(uuid())
   userId               String
@@ -221,6 +249,7 @@ model Transaction {
   amount               Float
   destinationAmount    Float?
   exchangeRate         Float?
+  recurringIncomeId    String?
   type                 TransactionType @default(EXPENSE)
   date                 DateTime        @default(now())
   note                 String?
@@ -232,13 +261,15 @@ model Transaction {
   taxWithholdingAmount Float?           @default(0.0)
   taxDeductionType     TaxDeductionType @default(NONE)
 
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  account            Account   @relation("SourceAccount", fields: [accountId], references: [id], onDelete: Cascade)
-  destinationAccount Account?  @relation("DestinationAccount", fields: [destinationAccountId], references: [id], onDelete: SetNull)
-  category           Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account            Account          @relation("SourceAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  destinationAccount Account?         @relation("DestinationAccount", fields: [destinationAccountId], references: [id], onDelete: SetNull)
+  category           Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  recurringIncome    RecurringIncome? @relation(fields: [recurringIncomeId], references: [id], onDelete: SetNull)
 
+  @@index([recurringIncomeId])
   @@map("transactions")
 }
 
@@ -410,4 +441,104 @@ model LeonCatalogFaction {
   updatedAt   DateTime @updatedAt
 
   @@map("leon_catalog_factions")
+}
+
+/**
+ * One platform provider (single-tenant registry, S7/D11): the app credentials
+ * Guilliman uses to talk to that platform. Secrets are AES-256-GCM ciphertext
+ * under a versioned key id; `platform` is the only value that decides which
+ * adapter and which webhook route serve it, so adding a platform is a row and
+ * a deploy of code, never an env edit.
+ */
+model StreamProvider {
+  id                  String   @id @default(uuid())
+  platform            String   @unique // 'twitch' | 'youtube' | 'kick'
+  clientId            String
+  clientSecretCipher  String
+  webhookSecretCipher String? // inbound transports only
+  keyId               String   @default("v1") // key id of the last write
+  scopes              String[] @default([])
+  enabled             Boolean  @default(true)
+  createdByUserId     String // plain audit column, no FK
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  connections   StreamConnection[]
+  subscriptions StreamSubscription[]
+
+  @@index([enabled])
+  @@map("stream_providers")
+}
+
+/**
+ * One connected broadcaster account on one provider: the OAuth tokens plus
+ * their lifecycle. Tokens are AES-256-GCM ciphertext, never plaintext, and
+ * never leave the process in a response.
+ */
+model StreamConnection {
+  id                 String    @id @default(uuid())
+  providerId         String
+  externalChannelId  String
+  displayName        String
+  accessTokenCipher  String
+  refreshTokenCipher String?
+  codeVerifierCipher String? // PKCE, Kick
+  scopes             String[]  @default([])
+  expiresAt          DateTime?
+  refreshExpiresAt   DateTime?
+  state              String    @default("ACTIVE") // ACTIVE | DEGRADED | REVOKED
+  lastRefreshedAt    DateTime?
+  lastError          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  provider      StreamProvider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  subscriptions StreamSubscription[]
+
+  @@unique([providerId, externalChannelId])
+  @@index([state])
+  @@map("stream_connections")
+}
+
+/**
+ * The platform's own subscription objects, mirrored so reconcile() can compare
+ * desired against actual and report per-event health without a network read.
+ * Twitch and Kick both key on the platform subscription id.
+ */
+model StreamSubscription {
+  id                     String    @id @default(uuid())
+  providerId             String
+  connectionId           String?
+  externalSubscriptionId String    @unique
+  eventType              String // 'channel.chat.message', 'chat.message.sent', …
+  version                String? // Twitch versions the type
+  status                 String    @default("PENDING") // PENDING | ENABLED | REVOKED | FAILED
+  callbackUrl            String?
+  lastDeliveryAt         DateTime?
+  revokedAt              DateTime?
+  lastError              String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  provider   StreamProvider    @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  connection StreamConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([providerId, status])
+  @@map("stream_subscriptions")
+}
+
+/**
+ * A revocable, read-only feed token. Only the sha256 hex digest of the issued
+ * plaintext is stored; the plaintext is returned once at creation. Same
+ * contract as McpToken, different surface: it reads the feed and nothing else.
+ */
+model OverlayFeedToken {
+  id         String    @id @default(uuid())
+  name       String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@map("overlay_feed_tokens")
 }

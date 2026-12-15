@@ -12,6 +12,7 @@ describe('Account Domain Entity', () => {
       type: 'CHECKING',
       balance: 1500.5,
       currency: 'USD',
+      paymentDueDay: 10,
       createdAt: now,
       updatedAt: now,
     });
@@ -22,6 +23,7 @@ describe('Account Domain Entity', () => {
     expect(account.type).toBe('CHECKING');
     expect(account.balance).toBe(1500.5);
     expect(account.currency).toBe('USD');
+    expect(account.paymentDueDay).toBe(10);
     expect(account.createdAt).toBe(now);
     expect(account.updatedAt).toBe(now);
   });
@@ -35,11 +37,29 @@ describe('Account Domain Entity', () => {
       type: 'CASH' as const,
       balance: 200,
       currency: 'USD',
+      paymentDueDay: 10,
       createdAt: now,
       updatedAt: now,
     };
     const account = new Account(props);
 
     expect(account.toJSON()).toEqual(props);
+  });
+
+  it('returns paymentDueDay as null when the account has no due day (criterion 9)', () => {
+    const now = new Date();
+    const account = new Account({
+      id: 'acc-3',
+      userId: 'user-1',
+      name: 'Tarjeta sin día',
+      type: 'CREDIT_CARD',
+      balance: 0,
+      currency: 'PEN',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    expect(account.paymentDueDay).toBeNull();
+    expect(account.toJSON().paymentDueDay).toBeNull();
   });
 });

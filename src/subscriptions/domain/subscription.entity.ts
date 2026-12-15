@@ -1,12 +1,9 @@
-export type RecurrenceFrequency =
-  | 'WEEKLY'
-  | 'BIWEEKLY'
-  | 'MONTHLY'
-  | 'BIMONTHLY'
-  | 'QUARTERLY'
-  | 'SEMIANNUAL'
-  | 'YEARLY'
-  | 'CUSTOM';
+import {
+  advanceDueDate,
+  type RecurrenceFrequency,
+} from '../../common/domain/recurrence';
+
+export type { RecurrenceFrequency };
 
 export interface SubscriptionProps {
   id?: string;
@@ -72,36 +69,14 @@ export class Subscription {
   }
 
   /**
-   * Calculates next due date based on frequency.
+   * Calculates next due date based on frequency through the shared rule.
    */
   calculateNextDueDate(): Date {
-    const current = new Date(this.nextDueDate);
-    const next = new Date(current);
-
-    if (this.frequency === 'WEEKLY') {
-      next.setUTCDate(next.getUTCDate() + 7);
-    } else if (this.frequency === 'BIWEEKLY') {
-      next.setUTCDate(next.getUTCDate() + 14);
-    } else if (this.frequency === 'BIMONTHLY') {
-      next.setUTCMonth(next.getUTCMonth() + 2);
-    } else if (this.frequency === 'QUARTERLY') {
-      next.setUTCMonth(next.getUTCMonth() + 3);
-    } else if (this.frequency === 'SEMIANNUAL') {
-      next.setUTCMonth(next.getUTCMonth() + 6);
-    } else if (this.frequency === 'YEARLY') {
-      next.setUTCFullYear(next.getUTCFullYear() + 1);
-    } else if (this.frequency === 'CUSTOM') {
-      const days =
-        this.customIntervalDays && this.customIntervalDays > 0
-          ? this.customIntervalDays
-          : 30;
-      next.setUTCDate(next.getUTCDate() + days);
-    } else {
-      // Default: MONTHLY
-      next.setUTCMonth(next.getUTCMonth() + 1);
-    }
-
-    return next;
+    return advanceDueDate(
+      this.frequency,
+      this.customIntervalDays,
+      this.nextDueDate,
+    );
   }
 
   toJSON() {

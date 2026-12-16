@@ -69,6 +69,9 @@ describe('McpServerFactory', () => {
       getNetWorthHistory: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"months":[]}' }],
       }),
+      getMonthlyPlan: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"period":"2026-12"}' }],
+      }),
       createTransaction: vi.fn(),
       recordDebtPayment: vi.fn(),
     } as unknown as FinanceTools;
@@ -89,24 +92,62 @@ describe('McpServerFactory', () => {
     return client;
   }
 
-  it('registra exactamente las 10 herramientas de lectura', async () => {
+  it('registra exactamente las 11 herramientas de lectura', async () => {
     const client = await connect('read-only');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_READ_ONLY_TOOL_NAMES].sort(),
     );
-    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(10);
+    expect(MCP_READ_ONLY_TOOL_NAMES).toHaveLength(11);
+    expect(MCP_READ_ONLY_TOOL_NAMES).toContain('tique_get_monthly_plan');
   });
 
-  it('registra las 12 herramientas para stdio', async () => {
+  it('registra las 13 herramientas para stdio', async () => {
     const client = await connect('stdio');
 
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(12);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(13);
+    expect(MCP_ALL_TOOL_NAMES).toContain('tique_get_monthly_plan');
+  });
+
+  it('expone tique_get_monthly_plan sobre HTTP y stdio con los defaults del esquema', async () => {
+    for (const toolset of ['read-only', 'stdio'] as const) {
+      const client = await connect(toolset);
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(names).toContain('tique_get_monthly_plan');
+
+      const result = await client.callTool({
+        name: 'tique_get_monthly_plan',
+        arguments: { period: '2026-12' },
+      });
+      expect(result.isError).not.toBe(true);
+      expect(financeTools.getMonthlyPlan).toHaveBeenCalledWith(OWNER, {
+        period: '2026-12',
+        base_currency: 'USD',
+      });
+    }
+  });
+
+  it('refuses a malformed period or currency of tique_get_monthly_plan before the tool runs', async () => {
+    const client = await connect('read-only');
+
+    for (const args of [
+      { period: '2026-13' },
+      { period: 'diciembre' },
+      { base_currency: 'EUR' },
+    ]) {
+      const attempt = await client.callTool({
+        name: 'tique_get_monthly_plan',
+        arguments: args,
+      });
+      expect(attempt.isError).toBe(true);
+    }
+
+    expect(financeTools.getMonthlyPlan).not.toHaveBeenCalled();
   });
 
   it('expone las dos herramientas Phase D sobre el protocolo real (S5, S6)', async () => {

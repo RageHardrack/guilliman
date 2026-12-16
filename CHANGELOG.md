@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-16
+
+The stream hub entries below were already in the 0.12.0 image but are recorded here because the 0.12.0 changelog missed them.
+
 ### Added
 
 - **mcp**: the read-only tool `tique_get_monthly_plan` joins `MCP_READ_ONLY_TOOL_NAMES`, so HTTP `tools/list` now shows 11 tools and stdio serves all 13. It reads the token owner's rows for one month (`period`, any valid `YYYY-MM`, default the current month in the owner's zone; `base_currency` `USD`/`PEN`/`VES`, default `USD`, echoed as `currency`) and returns `summary` (`expectedIncome`, `actualIncome`, `fixedAndBudgeted`, `loanInstallments`, `plannedSavings`, `freeForUnforeseen`, `isDeficit`), the full `expected_income` lines (one per active recurring income with occurrences in the month; inactive rows and rows outside it produce no line) and totals-only `sections` for `category_commitments`, `loan_installments`, `card_payments` and `planned_savings`. The calculation is the pure domain port of Tique's Plan tab (`src/monthly-plan/domain`), pinned by transcribed parity fixtures: the credit-card reminder is informational and never subtracted, and a rate-less USD row converts at the server rate table (D2), unlike the raw rule of `tique_get_budget_audit`. `McpModule` imports `ExchangeRatesModule` for the rate table. No write path, REST route or schema change; the existing finance tools stay unchanged.

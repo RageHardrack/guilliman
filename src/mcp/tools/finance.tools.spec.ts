@@ -1,5 +1,7 @@
+import { BadRequestException } from '@nestjs/common';
+
 import { Role, User } from '@prisma/client';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 
 import type { McpActor } from '../mcp-actor';
 import { FinanceTools } from './finance.tools';
@@ -7,7 +9,20 @@ import { PrismaService } from '../../infrastructure/database/prisma/prisma.servi
 import { AccountCurrencyPort } from '../../transactions/application/ports/account-currency.port';
 import type { SunatDailyRateProviderPort } from '../../exchange-rates/application/ports/sunat-buy-rate.port';
 import { GetSunatBuyRateUseCase } from '../../exchange-rates/application/use-cases/get-sunat-buy-rate.use-case';
+import { GetExchangeRatesUseCase } from '../../exchange-rates/application/use-cases/get-exchange-rates.use-case';
 import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
+
+/** A rate table for the suites that never exercise `tique_get_monthly_plan`. */
+function monthlyPlanRates(): GetExchangeRatesUseCase {
+  return {
+    execute: vi.fn(async () => ({
+      baseCurrency: 'USD',
+      rates: { USD: 1, PEN: 3.75, VES: 39.5 },
+      sources: {},
+      lastUpdated: '2026-01-01T00:00:00.000Z',
+    })),
+  } as unknown as GetExchangeRatesUseCase;
+}
 
 describe('FinanceTools', () => {
   let tools: FinanceTools;
@@ -75,6 +90,7 @@ describe('FinanceTools', () => {
     tools = new FinanceTools(
       prisma,
       resolveExchangeRate as unknown as ResolveTransactionExchangeRateUseCase,
+      monthlyPlanRates(),
     );
   });
 
@@ -681,7 +697,7 @@ describe('FinanceTools tique_create_transaction over the real rate chain (S3)', 
       } satisfies AccountCurrencyPort,
     );
 
-    tools = new FinanceTools(prisma, resolveExchangeRate);
+    tools = new FinanceTools(prisma, resolveExchangeRate, monthlyPlanRates());
   });
 
   it('stores the compra of the payment date on the created row', async () => {
@@ -772,6 +788,7 @@ describe('FinanceTools tique_get_cash_flow (S5)', () => {
     tools = new FinanceTools(
       prisma,
       resolveExchangeRate as unknown as ResolveTransactionExchangeRateUseCase,
+      monthlyPlanRates(),
     );
   });
 
@@ -1006,6 +1023,7 @@ describe('FinanceTools tique_get_recurring_payments (S6)', () => {
     tools = new FinanceTools(
       prisma,
       undefined as unknown as ResolveTransactionExchangeRateUseCase,
+      monthlyPlanRates(),
     );
   });
 
@@ -1226,6 +1244,7 @@ describe('FinanceTools tique_get_net_worth_history (S7)', () => {
     tools = new FinanceTools(
       prisma,
       undefined as unknown as ResolveTransactionExchangeRateUseCase,
+      monthlyPlanRates(),
     );
   });
 
@@ -1599,9 +1618,13 @@ describe('FinanceTools per-user timezone (S1, S5)', () => {
     } as unknown as PrismaService;
 
     return {
-      tools: new FinanceTools(prisma, {
-        execute: vi.fn(async () => null),
-      } as unknown as ResolveTransactionExchangeRateUseCase),
+      tools: new FinanceTools(
+        prisma,
+        {
+          execute: vi.fn(async () => null),
+        } as unknown as ResolveTransactionExchangeRateUseCase,
+        monthlyPlanRates(),
+      ),
       prisma,
       timeZoneRead,
     };
@@ -1890,5 +1913,562 @@ describe('FinanceTools per-user timezone (S1, S5)', () => {
     ).rejects.toThrow('Periodo inválido "noviembre": usa el formato YYYY-MM.');
 
     expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * T3: `tique_get_monthly_plan` maps the owner's rows into the pure monthly-plan
+ * domain module. The fixture rows are plain Prisma-shaped objects; each
+ * `findMany` mock filters by the `userId` the tool passes, so owner scoping is
+ * proven at the database boundary.
+ */
+describe('FinanceTools tique_get_monthly_plan (T3)', () => {
+  const admin: McpActor = { id: 'admin-123' };
+  const other: McpActor = { id: 'other-1' };
+  const RATES = { USD: 1, PEN: 3.75, VES: 39.5 };
+
+  type Row = Record<string, unknown> & { userId: string };
+
+  interface Fixture {
+    timezone: string | null;
+    accounts: Row[];
+    categories: Row[];
+    budgets: Row[];
+    subscriptions: Row[];
+    recurringIncomes: Row[];
+    savingsGoals: Row[];
+    loans: Row[];
+    transactions: Row[];
+  }
+
+  function fixture(overrides: Partial<Fixture> = {}): Fixture {
+    return {
+      timezone: 'UTC',
+      accounts: [],
+      categories: [],
+      budgets: [],
+      subscriptions: [],
+      recurringIncomes: [],
+      savingsGoals: [],
+      loans: [],
+      transactions: [],
+      ...overrides,
+    };
+  }
+
+  function scopedFindMany(rows: Row[]) {
+    return vi.fn(async (args: { where?: { userId?: string } } = {}) =>
+      rows.filter(
+        (row) =>
+          args.where?.userId === undefined || row.userId === args.where.userId,
+      ),
+    );
+  }
+
+  function build(data: Fixture) {
+    const finders = {
+      accounts: scopedFindMany(data.accounts),
+      categories: scopedFindMany(data.categories),
+      budgets: scopedFindMany(data.budgets),
+      subscriptions: scopedFindMany(data.subscriptions),
+      recurringIncomes: scopedFindMany(data.recurringIncomes),
+      savingsGoals: scopedFindMany(data.savingsGoals),
+      loans: scopedFindMany(data.loans),
+      transactions: scopedFindMany(data.transactions),
+    };
+
+    const prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ timezone: data.timezone }),
+      },
+      account: { findMany: finders.accounts },
+      category: { findMany: finders.categories },
+      budget: { findMany: finders.budgets },
+      subscription: { findMany: finders.subscriptions },
+      recurringIncome: { findMany: finders.recurringIncomes },
+      savingsGoal: { findMany: finders.savingsGoals },
+      loan: { findMany: finders.loans },
+      transaction: { findMany: finders.transactions },
+    } as unknown as PrismaService;
+
+    const getExchangeRates = {
+      execute: vi.fn(async () => ({
+        baseCurrency: 'USD',
+        rates: RATES,
+        sources: { USD: 'FIXED', PEN: 'SUNAT', VES: 'BCV' },
+        lastUpdated: '2026-01-01T00:00:00.000Z',
+      })),
+    };
+
+    const tools = new FinanceTools(
+      prisma,
+      {
+        execute: vi.fn(async () => null),
+      } as unknown as ResolveTransactionExchangeRateUseCase,
+      getExchangeRates as unknown as GetExchangeRatesUseCase,
+    );
+
+    return { tools, finders, getExchangeRates, prisma };
+  }
+
+  function payloadFixtureRows(userId: string): Fixture {
+    return fixture({
+      timezone: 'America/Lima',
+      accounts: [
+        {
+          id: `${userId}-acc-usd`,
+          userId,
+          name: 'Interbank USD',
+          type: 'CHECKING',
+          currency: 'USD',
+          paymentDueDay: null,
+        },
+      ],
+      categories: [
+        {
+          id: `${userId}-cat-food`,
+          userId,
+          name: 'Comida',
+          type: 'EXPENSE',
+        },
+      ],
+      budgets: [
+        {
+          id: `${userId}-bud-1`,
+          userId,
+          categoryId: `${userId}-cat-food`,
+          amount: 500,
+          currency: 'USD',
+          period: 'MONTHLY',
+        },
+      ],
+      subscriptions: [
+        {
+          id: `${userId}-sub-1`,
+          userId,
+          accountId: `${userId}-acc-usd`,
+          categoryId: null,
+          name: 'Gym',
+          amount: 15,
+          currency: 'USD',
+          frequency: 'SEMIANNUAL',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-05T12:00:00.000Z'),
+          isActive: true,
+        },
+        {
+          id: `${userId}-sub-2`,
+          userId,
+          accountId: `${userId}-acc-usd`,
+          categoryId: null,
+          name: 'Seguro',
+          amount: 15,
+          currency: 'USD',
+          frequency: 'SEMIANNUAL',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-08T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+      recurringIncomes: [
+        {
+          id: `${userId}-ri-1`,
+          userId,
+          accountId: `${userId}-acc-usd`,
+          categoryId: null,
+          name: 'Sueldo',
+          amount: 1000,
+          isEstimated: false,
+          currency: 'USD',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-01T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+      transactions: [
+        {
+          id: `${userId}-tx-inc`,
+          userId,
+          accountId: `${userId}-acc-usd`,
+          destinationAccountId: null,
+          categoryId: null,
+          amount: 800,
+          destinationAmount: null,
+          exchangeRate: null,
+          recurringIncomeId: `${userId}-ri-1`,
+          type: 'INCOME',
+          date: new Date('2026-01-05T12:00:00.000Z'),
+        },
+        {
+          id: `${userId}-tx-exp`,
+          userId,
+          accountId: `${userId}-acc-usd`,
+          destinationAccountId: null,
+          categoryId: `${userId}-cat-food`,
+          amount: 120,
+          destinationAmount: null,
+          exchangeRate: null,
+          recurringIncomeId: null,
+          type: 'EXPENSE',
+          date: new Date('2026-01-12T12:00:00.000Z'),
+        },
+      ],
+    });
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('pins the exact D3 payload: summary, expected_income lines and totals-only sections', async () => {
+    const { tools } = build(payloadFixtureRows(admin.id));
+
+    const res = await tools.getMonthlyPlan(admin, {
+      period: '2026-01',
+      base_currency: 'USD',
+    });
+    const parsed = JSON.parse(res.content[0].text);
+
+    expect(parsed).toEqual({
+      period: '2026-01',
+      timezone: 'America/Lima',
+      currency: 'USD',
+      summary: {
+        expectedIncome: 1000,
+        actualIncome: 800,
+        fixedAndBudgeted: 530,
+        loanInstallments: 0,
+        plannedSavings: 0,
+        freeForUnforeseen: 470,
+        isDeficit: false,
+      },
+      expected_income: {
+        totalPlanned: 1000,
+        totalActual: 800,
+        totalDeviation: -200,
+        lines: [
+          {
+            key: 'admin-123-ri-1',
+            label: 'Sueldo',
+            currency: 'USD',
+            occurrences: 1,
+            planned: 1000,
+            actual: 800,
+            deviation: -200,
+            isEstimated: false,
+          },
+        ],
+      },
+      sections: {
+        category_commitments: {
+          totalPlanned: 530,
+          totalActual: 120,
+          totalDeviation: -410,
+        },
+        loan_installments: {
+          totalPlanned: 0,
+          totalActual: 0,
+          totalDeviation: 0,
+        },
+        card_payments: {
+          totalPlanned: 0,
+          totalActual: 0,
+          totalDeviation: 0,
+        },
+        planned_savings: {
+          totalPlanned: 0,
+          totalActual: null,
+          totalDeviation: null,
+        },
+      },
+    });
+  });
+
+  it('scopes every read to the token owner: a second user rows never change the payload', async () => {
+    const ownerOnly = build(payloadFixtureRows(admin.id));
+    const mixed = build({
+      ...fixture(),
+      timezone: 'America/Lima',
+      accounts: [
+        ...payloadFixtureRows(admin.id).accounts,
+        {
+          id: 'other-acc',
+          userId: other.id,
+          name: 'Otra cuenta',
+          type: 'CREDIT_CARD',
+          currency: 'PEN',
+          paymentDueDay: 5,
+        },
+      ],
+      categories: [
+        ...payloadFixtureRows(admin.id).categories,
+        {
+          id: 'other-cat',
+          userId: other.id,
+          name: 'Otros gastos',
+          type: 'EXPENSE',
+        },
+      ],
+      budgets: [
+        ...payloadFixtureRows(admin.id).budgets,
+        {
+          id: 'other-bud',
+          userId: other.id,
+          categoryId: 'other-cat',
+          amount: 900,
+          currency: 'PEN',
+          period: 'MONTHLY',
+        },
+      ],
+      subscriptions: [
+        ...payloadFixtureRows(admin.id).subscriptions,
+        {
+          id: 'other-sub',
+          userId: other.id,
+          accountId: 'other-acc',
+          categoryId: 'other-cat',
+          name: 'Ajena',
+          amount: 70,
+          currency: 'PEN',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-03T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+      recurringIncomes: [
+        ...payloadFixtureRows(admin.id).recurringIncomes,
+        {
+          id: 'other-ri',
+          userId: other.id,
+          accountId: 'other-acc',
+          categoryId: null,
+          name: 'Ingreso ajeno',
+          amount: 5000,
+          isEstimated: false,
+          currency: 'PEN',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-02T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+      savingsGoals: [
+        {
+          id: 'other-goal',
+          userId: other.id,
+          name: 'Meta ajena',
+          targetAmount: 1200,
+          currentAmount: 0,
+          currency: 'PEN',
+          targetDate: new Date('2026-07-01T12:00:00.000Z'),
+          isCompleted: false,
+        },
+      ],
+      loans: [
+        {
+          id: 'other-loan',
+          userId: other.id,
+          personName: 'Banco ajeno',
+          type: 'BORROWED',
+          remainingAmount: 300,
+          currency: 'PEN',
+          dueDate: new Date('2026-01-20T12:00:00.000Z'),
+          status: 'PENDING',
+          payments: [],
+        },
+      ],
+      transactions: [
+        ...payloadFixtureRows(admin.id).transactions,
+        {
+          id: 'other-tx',
+          userId: other.id,
+          accountId: 'other-acc',
+          destinationAccountId: null,
+          categoryId: 'other-cat',
+          amount: 999,
+          destinationAmount: null,
+          exchangeRate: null,
+          recurringIncomeId: 'other-ri',
+          type: 'EXPENSE',
+          date: new Date('2026-01-06T12:00:00.000Z'),
+        },
+      ],
+    });
+
+    const ownerPayload = JSON.parse(
+      (
+        await ownerOnly.tools.getMonthlyPlan(admin, {
+          period: '2026-01',
+          base_currency: 'USD',
+        })
+      ).content[0].text,
+    );
+    const mixedPayload = JSON.parse(
+      (
+        await mixed.tools.getMonthlyPlan(admin, {
+          period: '2026-01',
+          base_currency: 'USD',
+        })
+      ).content[0].text,
+    );
+
+    expect(mixedPayload).toEqual(ownerPayload);
+    for (const finder of Object.values(mixed.finders)) {
+      expect(finder).toHaveBeenCalled();
+      for (const call of finder.mock.calls) {
+        expect((call[0] as { where: { userId: string } }).where.userId).toBe(
+          admin.id,
+        );
+      }
+    }
+  });
+
+  it('defaults period to the current month in the owner zone and base_currency to USD (D1, AC5)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T02:00:00.000Z'));
+
+    const lima = build(fixture({ timezone: 'America/Lima' }));
+    const limaPayload = JSON.parse(
+      (await lima.tools.getMonthlyPlan(admin, {})).content[0].text,
+    );
+    expect(limaPayload.period).toBe('2026-11');
+    expect(limaPayload.timezone).toBe('America/Lima');
+    expect(limaPayload.currency).toBe('USD');
+
+    const utc = build(fixture({ timezone: null }));
+    const utcPayload = JSON.parse(
+      (await utc.tools.getMonthlyPlan(admin, {})).content[0].text,
+    );
+    expect(utcPayload.period).toBe('2026-12');
+    expect(utcPayload.timezone).toBe('UTC');
+    expect(utcPayload.currency).toBe('USD');
+  });
+
+  it('echoes and applies a supplied base_currency (D1, criterion 20)', async () => {
+    const rows = fixture({
+      timezone: 'UTC',
+      accounts: [
+        {
+          id: 'acc-usd',
+          userId: admin.id,
+          name: 'Interbank USD',
+          type: 'CHECKING',
+          currency: 'USD',
+          paymentDueDay: null,
+        },
+      ],
+      recurringIncomes: [
+        {
+          id: 'ri-usd',
+          userId: admin.id,
+          accountId: 'acc-usd',
+          categoryId: null,
+          name: 'Sueldo USD',
+          amount: 1000,
+          isEstimated: false,
+          currency: 'USD',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-12-01T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+    });
+    const { tools } = build(rows);
+
+    const payload = JSON.parse(
+      (
+        await tools.getMonthlyPlan(admin, {
+          period: '2026-12',
+          base_currency: 'PEN',
+        })
+      ).content[0].text,
+    );
+
+    expect(payload.currency).toBe('PEN');
+    expect(payload.summary.expectedIncome).toBe(3750);
+    expect(payload.expected_income.lines[0].planned).toBe(3750);
+    expect(payload.expected_income.lines[0].currency).toBe('USD');
+  });
+
+  it('converts a rate-less USD row at the server rate table, not raw (D2, criterion 19)', async () => {
+    const rows = fixture({
+      timezone: 'UTC',
+      accounts: [
+        {
+          id: 'acc-usd',
+          userId: admin.id,
+          name: 'Interbank USD',
+          type: 'CHECKING',
+          currency: 'USD',
+          paymentDueDay: null,
+        },
+      ],
+      recurringIncomes: [
+        {
+          id: 'ri-1',
+          userId: admin.id,
+          accountId: 'acc-usd',
+          categoryId: null,
+          name: 'Sueldo',
+          amount: 1000,
+          isEstimated: false,
+          currency: 'USD',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-01T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+      transactions: [
+        {
+          id: 'tx-rate-less',
+          userId: admin.id,
+          accountId: 'acc-usd',
+          destinationAccountId: null,
+          categoryId: null,
+          amount: 600,
+          destinationAmount: null,
+          exchangeRate: null,
+          recurringIncomeId: 'ri-1',
+          type: 'INCOME',
+          date: new Date('2026-01-10T12:00:00.000Z'),
+        },
+      ],
+    });
+    const { tools } = build(rows);
+
+    const payload = JSON.parse(
+      (
+        await tools.getMonthlyPlan(admin, {
+          period: '2026-01',
+          base_currency: 'PEN',
+        })
+      ).content[0].text,
+    );
+
+    // 600 USD × 3.75 PEN/USD = 2250 PEN; raw would be 600.
+    expect(payload.summary.actualIncome).toBe(2250);
+    expect(payload.expected_income.lines[0].actual).toBe(2250);
+    expect(payload.expected_income.lines[0].planned).toBe(3750);
+    expect(payload.expected_income.lines[0].deviation).toBe(-1500);
+  });
+
+  it('refuses a malformed period with 400 before reading any report row or rate', async () => {
+    const { tools, finders, getExchangeRates } = build(fixture());
+
+    await expect(
+      tools.getMonthlyPlan(admin, { period: '2026-13' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      tools.getMonthlyPlan(admin, { period: '2026-13' }),
+    ).rejects.toThrow('Periodo inválido "2026-13": usa el formato YYYY-MM.');
+
+    for (const finder of Object.values(finders)) {
+      expect(finder).not.toHaveBeenCalled();
+    }
+    expect(getExchangeRates.execute).not.toHaveBeenCalled();
   });
 });

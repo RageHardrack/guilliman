@@ -17,6 +17,11 @@ import {
   recurrenceLabel,
   sumMonthlyCosts,
 } from '../../common/domain/recurring';
+import {
+  calculateMonthlyPlan,
+  type PlanSection,
+} from '../../monthly-plan/domain/monthly-plan';
+import { GetExchangeRatesUseCase } from '../../exchange-rates/application/use-cases/get-exchange-rates.use-case';
 import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 import {
   resolveUserTimeZone,
@@ -46,6 +51,7 @@ export class FinanceTools {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resolveExchangeRate: ResolveTransactionExchangeRateUseCase,
+    private readonly getExchangeRates: GetExchangeRatesUseCase,
   ) {}
 
   /**
@@ -707,6 +713,305 @@ export class FinanceTools {
                 accounts: month.accounts,
                 net_worth_by_currency: month.netWorthByCurrency,
               })),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  }
+
+  /**
+   * T3 (`tique_get_monthly_plan`): the read-only monthly plan over the token
+   * owner's rows. The month follows the owner's own zone (defaulting to the
+   * current month there), every read is scoped to `actor.id`, and the plan
+   * math stays in the pure `monthly-plan` domain module. Planned amounts and
+   * actual rows convert with the server rate table (D2); the card section is
+   * informational and is never subtracted from the free amount (D11).
+   */
+  async getMonthlyPlan(
+    adminUser: McpActor,
+    args: { period?: string; base_currency?: 'USD' | 'PEN' | 'VES' },
+  ) {
+    const timeZone = await this.userTimeZone(adminUser.id);
+    const period = args.period ?? zonedMonthKey(new Date(), timeZone);
+    const range = this.periodRange(period, timeZone);
+    const baseCurrency = args.base_currency ?? 'USD';
+
+    const { rates } = await this.getExchangeRates.execute();
+
+    const accounts = await this.prisma.account.findMany({
+      where: { userId: adminUser.id },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        currency: true,
+        paymentDueDay: true,
+      },
+    });
+    const accountsCurrencyMap = Object.fromEntries(
+      accounts.map((account) => [account.id, account.currency]),
+    );
+    const cardAccountIds = accounts
+      .filter((account) => account.type === 'CREDIT_CARD')
+      .map((account) => account.id);
+
+    const [
+      categories,
+      budgets,
+      subscriptions,
+      recurringIncomes,
+      goals,
+      loans,
+      transactions,
+    ] = await Promise.all([
+      this.prisma.category.findMany({
+        where: { userId: adminUser.id },
+        select: { id: true, name: true, type: true },
+      }),
+      this.prisma.budget.findMany({
+        where: { userId: adminUser.id },
+        select: {
+          id: true,
+          categoryId: true,
+          amount: true,
+          currency: true,
+          period: true,
+        },
+      }),
+      this.prisma.subscription.findMany({
+        where: { userId: adminUser.id },
+        select: {
+          id: true,
+          accountId: true,
+          categoryId: true,
+          name: true,
+          amount: true,
+          currency: true,
+          frequency: true,
+          customIntervalDays: true,
+          nextDueDate: true,
+          isActive: true,
+        },
+      }),
+      this.prisma.recurringIncome.findMany({
+        where: { userId: adminUser.id },
+        select: {
+          id: true,
+          accountId: true,
+          categoryId: true,
+          name: true,
+          amount: true,
+          isEstimated: true,
+          currency: true,
+          frequency: true,
+          customIntervalDays: true,
+          nextDueDate: true,
+          isActive: true,
+        },
+      }),
+      this.prisma.savingsGoal.findMany({
+        where: { userId: adminUser.id },
+        select: {
+          id: true,
+          name: true,
+          targetAmount: true,
+          currentAmount: true,
+          currency: true,
+          targetDate: true,
+          isCompleted: true,
+        },
+      }),
+      this.prisma.loan.findMany({
+        where: { userId: adminUser.id },
+        select: {
+          id: true,
+          personName: true,
+          type: true,
+          remainingAmount: true,
+          currency: true,
+          dueDate: true,
+          status: true,
+          payments: { select: { id: true, amount: true, date: true } },
+        },
+      }),
+      // The month's rows plus the ones the card reminder derives from: prior
+      // expenses on a card and prior transfers into it (D11).
+      this.prisma.transaction.findMany({
+        where: {
+          userId: adminUser.id,
+          ...(cardAccountIds.length > 0
+            ? {
+                OR: [
+                  { date: { gte: range.start, lt: range.endExclusive } },
+                  {
+                    date: { lt: range.start },
+                    OR: [
+                      {
+                        type: 'EXPENSE' as const,
+                        accountId: { in: cardAccountIds },
+                      },
+                      {
+                        type: 'TRANSFER' as const,
+                        destinationAccountId: { in: cardAccountIds },
+                      },
+                    ],
+                  },
+                ],
+              }
+            : { date: { gte: range.start, lt: range.endExclusive } }),
+        },
+        select: {
+          id: true,
+          accountId: true,
+          destinationAccountId: true,
+          categoryId: true,
+          amount: true,
+          destinationAmount: true,
+          exchangeRate: true,
+          recurringIncomeId: true,
+          type: true,
+          date: true,
+        },
+      }),
+    ]);
+
+    const report = calculateMonthlyPlan({
+      year: Number(period.slice(0, 4)),
+      month: Number(period.slice(5, 7)),
+      timezone: timeZone,
+      baseCurrency,
+      rates,
+      accountsCurrencyMap,
+      accounts: accounts.map((account) => ({
+        id: account.id,
+        name: account.name,
+        type: account.type,
+        currency: account.currency,
+        paymentDueDay: account.paymentDueDay,
+      })),
+      categories: categories.map((category) => ({
+        id: category.id,
+        name: category.name,
+        type: category.type,
+      })),
+      budgets: budgets.map((budget) => ({
+        id: budget.id,
+        categoryId: budget.categoryId,
+        amount: budget.amount,
+        currency: budget.currency,
+        period: budget.period,
+      })),
+      subscriptions: subscriptions.map((subscription) => ({
+        id: subscription.id,
+        accountId: subscription.accountId,
+        categoryId: subscription.categoryId,
+        name: subscription.name,
+        amount: subscription.amount,
+        currency: subscription.currency,
+        frequency: subscription.frequency,
+        customIntervalDays: subscription.customIntervalDays,
+        nextDueDate: subscription.nextDueDate,
+        isActive: subscription.isActive,
+      })),
+      recurringIncomes: recurringIncomes.map((income) => ({
+        id: income.id,
+        accountId: income.accountId,
+        categoryId: income.categoryId,
+        name: income.name,
+        amount: income.amount,
+        isEstimated: income.isEstimated,
+        currency: income.currency,
+        frequency: income.frequency,
+        customIntervalDays: income.customIntervalDays,
+        nextDueDate: income.nextDueDate,
+        isActive: income.isActive,
+      })),
+      goals: goals.map((goal) => ({
+        id: goal.id,
+        name: goal.name,
+        targetAmount: goal.targetAmount,
+        currentAmount: goal.currentAmount,
+        currency: goal.currency,
+        targetDate: goal.targetDate,
+        isCompleted: goal.isCompleted,
+      })),
+      loans: loans.map((loan) => ({
+        id: loan.id,
+        personName: loan.personName,
+        type: loan.type,
+        remainingAmount: loan.remainingAmount,
+        currency: loan.currency,
+        dueDate: loan.dueDate,
+        status: loan.status,
+        payments: loan.payments.map((payment) => ({
+          id: payment.id,
+          loanId: loan.id,
+          amount: payment.amount,
+          date: payment.date,
+        })),
+      })),
+      transactions: transactions.map((transaction) => ({
+        id: transaction.id,
+        accountId: transaction.accountId,
+        destinationAccountId: transaction.destinationAccountId,
+        categoryId: transaction.categoryId,
+        amount: transaction.amount,
+        destinationAmount: transaction.destinationAmount,
+        exchangeRate: transaction.exchangeRate,
+        recurringIncomeId: transaction.recurringIncomeId,
+        type: transaction.type,
+        date: transaction.date,
+      })),
+    });
+
+    const sectionTotals = (section: PlanSection) => ({
+      totalPlanned: section.totalPlanned,
+      totalActual: section.totalActual,
+      totalDeviation: section.totalDeviation,
+    });
+
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              period,
+              timezone: timeZone,
+              currency: baseCurrency,
+              summary: {
+                expectedIncome: report.summary.expectedIncome,
+                actualIncome: report.summary.actualIncome,
+                fixedAndBudgeted: report.summary.fixedAndBudgeted,
+                loanInstallments: report.summary.loanInstallments,
+                plannedSavings: report.summary.plannedSavings,
+                freeForUnforeseen: report.summary.freeForUnforeseen,
+                isDeficit: report.summary.isDeficit,
+              },
+              expected_income: {
+                totalPlanned: report.expectedIncome.totalPlanned,
+                totalActual: report.expectedIncome.totalActual,
+                totalDeviation: report.expectedIncome.totalDeviation,
+                lines: report.expectedIncome.lines.map((line) => ({
+                  key: line.key,
+                  label: line.label,
+                  currency: line.currency,
+                  occurrences: line.occurrences,
+                  planned: line.planned,
+                  actual: line.actual,
+                  deviation: line.deviation,
+                  isEstimated: line.isEstimated === true,
+                })),
+              },
+              sections: {
+                category_commitments: sectionTotals(report.categoryCommitments),
+                loan_installments: sectionTotals(report.loanInstallments),
+                card_payments: sectionTotals(report.cardPayments),
+                planned_savings: sectionTotals(report.plannedSavings),
+              },
             },
             null,
             2,

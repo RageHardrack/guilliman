@@ -141,6 +141,27 @@ export const GetNetWorthHistorySchema = {
     ),
 };
 
+/**
+ * T3: the monthly plan. `period` is any valid `YYYY-MM` (D5), defaulting to the
+ * current month of the owner's zone; `base_currency` follows D1 (default USD).
+ */
+export const GetMonthlyPlanSchema = {
+  period: z
+    .string()
+    .regex(
+      /^\d{4}-(0[1-9]|1[0-2])$/,
+      'Debe tener formato YYYY-MM (ej. 2026-09)',
+    )
+    .optional()
+    .describe(
+      'Cualquier mes en formato YYYY-MM (opcional, por defecto el mes actual del dueño del token)',
+    ),
+  base_currency: z
+    .enum(['USD', 'PEN', 'VES'])
+    .default('USD')
+    .describe('Moneda base del reporte (USD, PEN o VES)'),
+};
+
 /** S8: the fiscal year whose filing calendar is requested. */
 export const GetTaxCalendarSchema = {
   fiscal_year: z

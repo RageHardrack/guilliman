@@ -11,6 +11,7 @@ import {
   GetCashFlowSchema,
   GetFiscalSummarySchema,
   GetMonthlyTaxChecklistSchema,
+  GetMonthlyPlanSchema,
   GetNetWorthAndLiquiditySchema,
   GetNetWorthHistorySchema,
   GetTaxCalendarSchema,
@@ -25,7 +26,7 @@ import {
  */
 export type McpToolset = 'read-only' | 'stdio';
 
-/** The ten read tools `tools/list` shows over HTTP (S6, S2, S5, S7, S8). */
+/** The eleven read tools `tools/list` shows over HTTP (S6, S2, S5, S7, S8, T3). */
 export const MCP_READ_ONLY_TOOL_NAMES = [
   'tique_get_fiscal_summary',
   'tique_get_monthly_tax_checklist',
@@ -37,6 +38,7 @@ export const MCP_READ_ONLY_TOOL_NAMES = [
   'tique_get_recurring_payments',
   'tique_get_net_worth_history',
   'tique_get_tax_calendar',
+  'tique_get_monthly_plan',
 ] as const;
 
 /** The two write tools, stdio only (S6, S7). */
@@ -145,6 +147,13 @@ export class McpServerFactory {
       'Calendario tributario de un año fiscal: tabla de vencimientos SUNAT según el último dígito del RUC del usuario, renta de 4ta categoría convertida a PEN, pago a cuenta 8% y saldo a favor restante de cada mes, y estado de declaración de cada mes: `DECLARED` cuando el RHE del mes está registrado, `NOT_REQUIRED` cuando el período ya venció y su renta de 4ta no supera el mínimo mensual de presentación de SUNAT de ese año, y `PENDING` en cualquier otro caso.',
       GetTaxCalendarSchema,
       async (args) => this.fiscalTools.getTaxCalendar(actor, args),
+    );
+
+    server.tool(
+      'tique_get_monthly_plan',
+      'Plan mensual del dueño del token: ingreso esperado, monto libre para imprevistos y una línea por cada ingreso recurrente activo con ocurrencias en el mes (los inactivos no aportan). Acepta cualquier mes YYYY-MM (por defecto el mes actual de la zona del dueño) y calcula todas las cifras en base_currency (USD, PEN o VES). Es de solo lectura: el resumen incluye el monto libre y las secciones de compromisos, préstamos, tarjetas y ahorro planificado solo en totales; la sección de tarjetas es informativa y nunca se resta del monto libre. A diferencia de tique_get_budget_audit, una fila en USD sin tasa guardada se convierte con la tabla de cambio del servidor (como la pestaña Plan).',
+      GetMonthlyPlanSchema,
+      async (args) => this.financeTools.getMonthlyPlan(actor, args),
     );
 
     if (toolset === 'stdio') {

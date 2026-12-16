@@ -76,6 +76,9 @@ describe('McpServerService (stdio)', () => {
       getNetWorthHistory: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"months":[]}' }],
       }),
+      getMonthlyPlan: vi.fn().mockResolvedValue({
+        content: [{ type: 'text', text: '{"period":"2026-12"}' }],
+      }),
       createTransaction: vi.fn().mockResolvedValue({
         content: [{ type: 'text', text: '{"transaction":{}}' }],
       }),
@@ -90,7 +93,7 @@ describe('McpServerService (stdio)', () => {
     );
   });
 
-  it('expone las 12 herramientas al usuario resuelto por el entorno', async () => {
+  it('expone las 13 herramientas al usuario resuelto por el entorno', async () => {
     const [clientLeg, serverLeg] = InMemoryTransport.createLinkedPair();
     await service.startStdioServer(serverLeg);
 
@@ -101,12 +104,12 @@ describe('McpServerService (stdio)', () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [...MCP_ALL_TOOL_NAMES].sort(),
     );
-    expect(MCP_ALL_TOOL_NAMES).toHaveLength(12);
+    expect(MCP_ALL_TOOL_NAMES).toHaveLength(13);
     expect(
       tools
         .map((tool) => tool.name)
         .filter((name) => name.startsWith('tique_')),
-    ).toHaveLength(12);
+    ).toHaveLength(13);
 
     await client.callTool({
       name: 'tique_create_transaction',
@@ -126,7 +129,7 @@ describe('McpServerService (stdio)', () => {
     );
   });
 
-  it('el modo stdio no es de solo lectura: incluye las 10 de lectura además', async () => {
+  it('el modo stdio no es de solo lectura: incluye las 11 de lectura además', async () => {
     const [clientLeg, serverLeg] = InMemoryTransport.createLinkedPair();
     await service.startStdioServer(serverLeg);
     const client = new Client({ name: 'stdio-spec-2', version: '1.0.0' });

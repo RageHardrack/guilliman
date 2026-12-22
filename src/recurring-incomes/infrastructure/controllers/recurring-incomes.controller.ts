@@ -10,6 +10,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Put,
@@ -20,9 +22,12 @@ import {
 import { ReceiveDto } from '../dtos/receive.dto';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CurrentUser } from '../../../auth/current-user.decorator';
-import { RecurrenceFrequency } from '../../domain/recurring-income.entity';
 import { CreateRecurringIncomeDto } from '../dtos/create-recurring-income.dto';
 import { RecurringIncomeRepositoryPort } from '../../application/ports/recurring-income.repository.port';
+import {
+  RecurrenceFrequency,
+  RecurringIncomeTaxCategory,
+} from '../../domain/recurring-income.entity';
 
 interface UpdateRecurringIncomeBody {
   accountId?: string;
@@ -35,6 +40,7 @@ interface UpdateRecurringIncomeBody {
   customIntervalDays?: number | null;
   nextDueDate?: string;
   isActive?: boolean;
+  taxCategory?: string;
 }
 
 @ApiTags('Recurring Incomes')
@@ -69,6 +75,9 @@ export class RecurringIncomesController {
       frequency: dto.frequency,
       customIntervalDays: dto.customIntervalDays,
       nextDueDate: new Date(dto.nextDueDate),
+      ...(dto.taxCategory !== undefined && {
+        taxCategory: dto.taxCategory,
+      }),
     });
     return income.toJSON();
   }
@@ -132,11 +141,15 @@ export class RecurringIncomesController {
     @Body()
     dto: UpdateRecurringIncomeBody,
   ) {
+    const { taxCategory: rawTaxCategory, ...rest } = dto;
     const income = await this.recurringIncomeRepository.update(
       id,
       user.userId,
       {
-        ...dto,
+        ...rest,
+        ...(rawTaxCategory !== undefined && {
+          taxCategory: rawTaxCategory as RecurringIncomeTaxCategory,
+        }),
         nextDueDate: dto.nextDueDate ? new Date(dto.nextDueDate) : undefined,
       },
     );
@@ -171,12 +184,36 @@ export class RecurringIncomesController {
         exchangeRate: dto?.exchangeRate,
         accountId: dto?.accountId,
         note: dto?.note,
+        ...(dto?.taxWithholdingAmount !== undefined && {
+          taxWithholdingAmount: dto.taxWithholdingAmount,
+        }),
+        ...(dto?.taxDocumentNumber !== undefined && {
+          taxDocumentNumber: dto.taxDocumentNumber,
+        }),
       },
     );
     return {
       transactionId: result.transactionId,
       recurringIncome: result.recurringIncome.toJSON(),
     };
+  }
+
+  @Post(':id/apply-tax-category')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Aplicar el régimen SUNAT almacenado a los cobros vinculados del año fiscal Lima actual',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Cantidad de cobros vinculados que cambiaron',
+  })
+  @ApiResponse({ status: 404, description: 'Ingreso recurrente no encontrado' })
+  async applyTaxCategory(
+    @Param('id') id: string,
+    @CurrentUser() user: { userId: string },
+  ) {
+    return this.recurringIncomeRepository.applyTaxCategory(id, user.userId);
   }
 
   @Delete(':id')

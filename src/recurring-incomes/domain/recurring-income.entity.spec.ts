@@ -147,6 +147,7 @@ describe('RecurringIncome Entity', () => {
       customIntervalDays: undefined,
       nextDueDate: '2026-12-15T00:00:00.000Z',
       isActive: true,
+      taxCategory: 'NONE',
       createdAt: new Date('2026-12-01T00:00:00.000Z'),
       updatedAt: new Date('2026-12-01T00:00:00.000Z'),
     });

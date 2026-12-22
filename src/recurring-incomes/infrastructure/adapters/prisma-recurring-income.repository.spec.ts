@@ -5,7 +5,6 @@ import { describe, expect, it, beforeEach, vi, type Mock } from 'vitest';
 import { RecurringIncome } from '../../domain/recurring-income.entity';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service';
 import { PrismaRecurringIncomeRepository } from './prisma-recurring-income.repository';
-import { AccountCurrencyPort } from '../../../transactions/application/ports/account-currency.port';
 import { GetSunatBuyRateUseCase } from '../../../exchange-rates/application/use-cases/get-sunat-buy-rate.use-case';
 import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
@@ -67,6 +66,7 @@ interface InteractiveTxDouble {
 }
 
 interface PrismaDouble {
+  user: { findUnique: ReturnType<typeof vi.fn> };
   recurringIncome: RecurringIncomeDelegateDouble;
   transaction: { delete: ReturnType<typeof vi.fn> };
   account: OwnerCheckDelegateDouble;
@@ -107,6 +107,12 @@ describe('PrismaRecurringIncomeRepository', () => {
     };
 
     prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          taxProfileEnabled: true,
+          taxCountry: 'PE',
+        }),
+      },
       recurringIncome: {
         create: vi.fn().mockResolvedValue(row),
         findFirst: vi.fn().mockResolvedValue(row),
@@ -116,22 +122,18 @@ describe('PrismaRecurringIncomeRepository', () => {
       },
       transaction: { delete: vi.fn() },
       account: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({
-            id: 'acc-pen',
-            userId: 'user-1',
-            currency: 'PEN',
-          }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'acc-pen',
+          userId: 'user-1',
+          currency: 'PEN',
+        }),
       },
       category: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({
-            id: 'cat-income',
-            userId: 'user-1',
-            type: 'INCOME',
-          }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'cat-income',
+          userId: 'user-1',
+          type: 'INCOME',
+        }),
       },
       $transaction: vi.fn(async (fn) => fn(interactiveTx)),
     };
@@ -164,6 +166,7 @@ describe('PrismaRecurringIncomeRepository', () => {
           customIntervalDays: null,
           nextDueDate: new Date('2026-12-15T00:00:00.000Z'),
           isActive: true,
+          taxCategory: 'NONE',
         },
       });
       expect(result.toJSON().userId).toBe('user-1');
@@ -314,6 +317,10 @@ describe('PrismaRecurringIncomeRepository', () => {
           date: receiptDate,
           note: 'Cobro recurrente: Sueldo',
           recurringIncomeId: 'ri-1',
+          taxCategory: 'NONE',
+          taxWithholdingAmount: 0,
+          taxDocumentType: 'NONE',
+          taxDocumentNumber: null,
         },
       });
       expect(interactiveTx.account.update).toHaveBeenCalledWith({
@@ -426,7 +433,7 @@ describe('PrismaRecurringIncomeRepository', () => {
       const findCurrency = vi.fn().mockResolvedValue('PEN');
       const useCase = new ResolveTransactionExchangeRateUseCase(
         { getBuyRate } as unknown as GetSunatBuyRateUseCase,
-        { findCurrency } as unknown as AccountCurrencyPort,
+        { findCurrency },
       );
       repository = buildRepository(useCase);
       const receiptDate = new Date('2026-11-16T12:00:00.000Z');
@@ -456,7 +463,7 @@ describe('PrismaRecurringIncomeRepository', () => {
       const findCurrency = vi.fn().mockResolvedValue('PEN');
       const useCase = new ResolveTransactionExchangeRateUseCase(
         { getBuyRate } as unknown as GetSunatBuyRateUseCase,
-        { findCurrency } as unknown as AccountCurrencyPort,
+        { findCurrency },
       );
       repository = buildRepository(useCase);
 

@@ -10,6 +10,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Put,
@@ -197,6 +199,7 @@ export class RecurringIncomesController {
   }
 
   @Post(':id/apply-tax-category')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
       'Aplicar el régimen SUNAT almacenado a los cobros vinculados del año fiscal Lima actual',

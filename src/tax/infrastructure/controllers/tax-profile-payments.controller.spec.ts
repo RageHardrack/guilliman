@@ -20,7 +20,7 @@ describe('TaxController — tax payment category profile (S5)', () => {
     fake = new FakePrisma();
     fake.users.push({
       id: 'user-1',
-      taxProfileEnabled: false,
+      taxProfileEnabled: true,
       taxCountry: 'PE',
       taxRuc: '10705438233',
       taxPaymentCategoryId: null,

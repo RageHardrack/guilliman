@@ -25,7 +25,7 @@ export class UpdateTaxProfileDto {
     example: 'cat-uuid-expense',
     nullable: true,
     description:
-      'Categoría EXPENSE del usuario cuyos gastos forman el historial de pagos SUNAT; null desvincula, omitida no cambia',
+      'Categoría EXPENSE del usuario cuyos gastos forman el historial de pagos SUNAT; requiere perfil SUNAT activo (enabled y PE) tras aplicar el PATCH; null desvincula, omitida no cambia',
   })
   taxPaymentCategoryId?: string | null;
 }

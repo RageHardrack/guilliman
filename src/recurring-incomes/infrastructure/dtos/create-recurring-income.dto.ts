@@ -86,7 +86,7 @@ export class CreateRecurringIncomeDto {
   @ApiPropertyOptional({
     enum: ['NONE', 'FOURTH_CATEGORY_INCOME', 'FIFTH_CATEGORY_INCOME'],
     description:
-      'Régimen SUNAT del ingreso recurrente; si se omite en la creación se hereda de la categoría (solo 4ta/5ta, si no NONE)',
+      'Régimen SUNAT del ingreso recurrente; con perfil SUNAT activo (enabled y PE), si se omite en la creación se hereda de la categoría (solo 4ta/5ta, si no NONE). Sin perfil activo solo se acepta NONE y lo omitido queda en NONE',
     example: 'FOURTH_CATEGORY_INCOME',
   })
   taxCategory?: RecurringIncomeTaxCategory;

@@ -13,6 +13,10 @@ import {
   validateTaxPaymentPair,
 } from '../../../tax/domain/tax-payment-period';
 import {
+  isSunatProfileActive,
+  SUNAT_PROFILE_REQUIRED_MESSAGE,
+} from '../../../tax/domain/sunat-profile';
+import {
   CreateTransactionData,
   TransactionRepositoryPort,
   UpdateTransactionData,
@@ -23,6 +27,15 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(data: CreateTransactionData): Promise<Transaction> {
+    // S7/D13: an inactive SUNAT profile may not classify a payment.
+    if (
+      this.requestsTaxPaymentClassification(
+        data.taxPaymentConcept,
+        data.taxPaymentPeriod,
+      )
+    ) {
+      await this.assertSunatProfileActive(data.userId);
+    }
     if (
       data.taxPaymentConcept !== undefined &&
       data.taxPaymentConcept !== null &&
@@ -119,6 +132,17 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
     data: UpdateTransactionData,
   ): Promise<Transaction> {
     const existing = await this.getOwnedRow(id, userId);
+
+    // S7/D13: a non-null concept or period is refused for an inactive profile
+    // before any pair validation, row write or balance movement.
+    if (
+      this.requestsTaxPaymentClassification(
+        data.taxPaymentConcept,
+        data.taxPaymentPeriod,
+      )
+    ) {
+      await this.assertSunatProfileActive(userId);
+    }
 
     // D6: validate the effective pair (patch merged with the stored row) before
     // the balance revert/apply, so a 400 leaves the row and balances untouched.
@@ -309,6 +333,25 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
     });
 
     return true;
+  }
+
+  private requestsTaxPaymentClassification(
+    concept: unknown,
+    period: unknown,
+  ): boolean {
+    const hasConcept = concept !== undefined && concept !== null;
+    const hasPeriod = period !== undefined && period !== null;
+    return hasConcept || hasPeriod;
+  }
+
+  private async assertSunatProfileActive(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { taxProfileEnabled: true, taxCountry: true },
+    });
+    if (!isSunatProfileActive(user)) {
+      throw new BadRequestException(SUNAT_PROFILE_REQUIRED_MESSAGE);
+    }
   }
 
   /**

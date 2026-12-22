@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -24,10 +23,8 @@ import { CurrentUser } from '../../../auth/current-user.decorator';
 import { CreateRecurringIncomeDto } from '../dtos/create-recurring-income.dto';
 import { RecurringIncomeRepositoryPort } from '../../application/ports/recurring-income.repository.port';
 import {
-  INVALID_RECURRING_INCOME_TAX_CATEGORY_MESSAGE,
   RecurrenceFrequency,
   RecurringIncomeTaxCategory,
-  isRecurringIncomeTaxCategory,
 } from '../../domain/recurring-income.entity';
 
 interface UpdateRecurringIncomeBody {
@@ -42,21 +39,6 @@ interface UpdateRecurringIncomeBody {
   nextDueDate?: string;
   isActive?: boolean;
   taxCategory?: string;
-}
-
-/** D1: omitted is allowed (derives on create, leaves unchanged on update). */
-function validateTaxCategory(
-  value: unknown,
-): RecurringIncomeTaxCategory | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (!isRecurringIncomeTaxCategory(value)) {
-    throw new BadRequestException(
-      INVALID_RECURRING_INCOME_TAX_CATEGORY_MESSAGE,
-    );
-  }
-  return value;
 }
 
 @ApiTags('Recurring Incomes')
@@ -80,7 +62,6 @@ export class RecurringIncomesController {
     @Body() dto: CreateRecurringIncomeDto,
   ) {
     // userId always comes from the JWT; any userId in the body is ignored.
-    const taxCategory = validateTaxCategory(dto.taxCategory);
     const income = await this.recurringIncomeRepository.create({
       userId: user.userId,
       accountId: dto.accountId,
@@ -92,7 +73,9 @@ export class RecurringIncomesController {
       frequency: dto.frequency,
       customIntervalDays: dto.customIntervalDays,
       nextDueDate: new Date(dto.nextDueDate),
-      ...(taxCategory !== undefined && { taxCategory }),
+      ...(dto.taxCategory !== undefined && {
+        taxCategory: dto.taxCategory,
+      }),
     });
     return income.toJSON();
   }
@@ -157,13 +140,14 @@ export class RecurringIncomesController {
     dto: UpdateRecurringIncomeBody,
   ) {
     const { taxCategory: rawTaxCategory, ...rest } = dto;
-    const taxCategory = validateTaxCategory(rawTaxCategory);
     const income = await this.recurringIncomeRepository.update(
       id,
       user.userId,
       {
         ...rest,
-        ...(taxCategory !== undefined && { taxCategory }),
+        ...(rawTaxCategory !== undefined && {
+          taxCategory: rawTaxCategory as RecurringIncomeTaxCategory,
+        }),
         nextDueDate: dto.nextDueDate ? new Date(dto.nextDueDate) : undefined,
       },
     );

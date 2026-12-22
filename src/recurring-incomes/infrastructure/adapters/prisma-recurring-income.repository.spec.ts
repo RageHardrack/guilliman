@@ -67,6 +67,7 @@ interface InteractiveTxDouble {
 }
 
 interface PrismaDouble {
+  user: { findUnique: ReturnType<typeof vi.fn> };
   recurringIncome: RecurringIncomeDelegateDouble;
   transaction: { delete: ReturnType<typeof vi.fn> };
   account: OwnerCheckDelegateDouble;
@@ -107,6 +108,12 @@ describe('PrismaRecurringIncomeRepository', () => {
     };
 
     prisma = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          taxProfileEnabled: true,
+          taxCountry: 'PE',
+        }),
+      },
       recurringIncome: {
         create: vi.fn().mockResolvedValue(row),
         findFirst: vi.fn().mockResolvedValue(row),

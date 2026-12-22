@@ -128,14 +128,15 @@ export class CreateTransactionDto {
   @ApiPropertyOptional({
     enum: ['FOURTH_CATEGORY_ADVANCE', 'ANNUAL_REGULARIZATION', 'FINE', 'OTHER'],
     example: 'FOURTH_CATEGORY_ADVANCE',
-    description: 'Concepto de pago SUNAT (opcional)',
+    description:
+      'Concepto de pago SUNAT (opcional); requiere perfil SUNAT activo (enabled y PE)',
   })
   taxPaymentConcept?: TaxPaymentConcept | null;
 
   @ApiPropertyOptional({
     example: '2026-11',
     description:
-      'Período del pago SUNAT: YYYY-MM para pago a cuenta 4ta, YYYY para regularización anual, YYYY o YYYY-MM para multa/otro',
+      'Período del pago SUNAT: YYYY-MM para pago a cuenta 4ta, YYYY para regularización anual, YYYY o YYYY-MM para multa/otro; requiere perfil SUNAT activo (enabled y PE)',
   })
   taxPaymentPeriod?: string | null;
 }

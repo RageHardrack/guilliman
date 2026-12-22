@@ -57,6 +57,11 @@ import type {
   TaxHistoryResult,
   UpcomingDueDate,
 } from './domain/tax-history.entity';
+import {
+  isSunatProfileActive,
+  resolveSunatProfileAfterPatch,
+  SUNAT_PROFILE_REQUIRED_MESSAGE,
+} from './domain/sunat-profile';
 
 export type { TaxCalendarMonthStatus, TaxCalendarMonthStatusBasis };
 
@@ -240,6 +245,15 @@ export class TaxService {
       dto.taxPaymentCategoryId !== undefined &&
       dto.taxPaymentCategoryId !== null
     ) {
+      // S7/D13: linking a payment category requires the profile to be active
+      // after this request is applied.
+      const effectiveProfile = resolveSunatProfileAfterPatch(user, {
+        taxProfileEnabled: dto.taxProfileEnabled,
+        taxCountry: dto.taxCountry,
+      });
+      if (!isSunatProfileActive(effectiveProfile)) {
+        throw new BadRequestException(SUNAT_PROFILE_REQUIRED_MESSAGE);
+      }
       const category = await this.prisma.category.findFirst({
         where: { id: dto.taxPaymentCategoryId, userId },
       });
@@ -405,79 +419,88 @@ export class TaxService {
     const todayKey = zonedDateKey(now, LIMA_TIME_ZONE);
     const currentYear = Number(todayKey.slice(0, 4));
     if (year === currentYear) {
-      const incomes = await this.prisma.recurringIncome.findMany({
-        where: {
-          userId,
-          isActive: true,
-          taxCategory: {
-            in: ['FOURTH_CATEGORY_INCOME', 'FIFTH_CATEGORY_INCOME'],
+      const profile = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { taxProfileEnabled: true, taxCountry: true },
+      });
+      // S7/D13: the forecast is part of the SUNAT feature and stays null for
+      // every user without an active profile.
+      if (isSunatProfileActive(profile)) {
+        const incomes = await this.prisma.recurringIncome.findMany({
+          where: {
+            userId,
+            isActive: true,
+            taxCategory: {
+              in: ['FOURTH_CATEGORY_INCOME', 'FIFTH_CATEGORY_INCOME'],
+            },
           },
-        },
-        select: {
-          amount: true,
-          currency: true,
-          frequency: true,
-          customIntervalDays: true,
-          nextDueDate: true,
-          taxCategory: true,
-          isActive: true,
-        },
-      });
-      const forecastIncomes: ForecastRecurringIncome[] = incomes.map(
-        (income) => ({
-          amount: income.amount,
-          currency: income.currency,
-          frequency: income.frequency,
-          customIntervalDays: income.customIntervalDays,
-          nextDueDate: income.nextDueDate,
-          taxCategory:
-            income.taxCategory === 'FIFTH_CATEGORY_INCOME'
-              ? 'FIFTH_CATEGORY_INCOME'
-              : 'FOURTH_CATEGORY_INCOME',
-          isActive: income.isActive,
-        }),
-      );
-      const rates = await this.getForecastRates();
-      const fromDate = nextDayKey(todayKey);
-      const toDate = `${year}-12-31`;
-      const expected = summarizeExpectedReceipts(
-        forecastIncomes,
-        fromDate,
-        toDate,
-        rates,
-      );
-      const combined = computeProjectionFigures({
-        year,
-        uitValue,
-        grossFourthCategory:
-          grossFourthCategory + expected.expectedFourthCategory,
-        fourthCategoryWithholdings:
-          fourthCategoryWithholdings +
-          expected.expectedFourthCategoryWithholdings,
-        grossFifthCategory: grossFifthCategory + expected.expectedFifthCategory,
-        fifthCategoryWithholdings,
-        deductibleItems,
-      });
-      yearEndForecast = {
-        asOf: todayKey,
-        fromDate,
-        toDate,
-        expectedFourthCategory: expected.expectedFourthCategory,
-        expectedFifthCategory: expected.expectedFifthCategory,
-        expectedFourthCategoryWithholdings:
-          expected.expectedFourthCategoryWithholdings,
-        projected: {
-          grossFourthCategory: combined.grossFourthCategory,
-          grossFifthCategory: combined.grossFifthCategory,
-          fourthCategoryWithholdings: combined.fourthCategoryWithholdings,
-          fifthCategoryWithholdings: combined.fifthCategoryWithholdings,
-          totalWithholdings: combined.totalWithholdings,
-          netTaxableIncome: combined.netTaxableIncome,
-          totalCalculatedTax: combined.totalCalculatedTax,
-          estimatedTaxDue: combined.estimatedTaxDue,
-          status: combined.status,
-        },
-      };
+          select: {
+            amount: true,
+            currency: true,
+            frequency: true,
+            customIntervalDays: true,
+            nextDueDate: true,
+            taxCategory: true,
+            isActive: true,
+          },
+        });
+        const forecastIncomes: ForecastRecurringIncome[] = incomes.map(
+          (income) => ({
+            amount: income.amount,
+            currency: income.currency,
+            frequency: income.frequency,
+            customIntervalDays: income.customIntervalDays,
+            nextDueDate: income.nextDueDate,
+            taxCategory:
+              income.taxCategory === 'FIFTH_CATEGORY_INCOME'
+                ? 'FIFTH_CATEGORY_INCOME'
+                : 'FOURTH_CATEGORY_INCOME',
+            isActive: income.isActive,
+          }),
+        );
+        const rates = await this.getForecastRates();
+        const fromDate = nextDayKey(todayKey);
+        const toDate = `${year}-12-31`;
+        const expected = summarizeExpectedReceipts(
+          forecastIncomes,
+          fromDate,
+          toDate,
+          rates,
+        );
+        const combined = computeProjectionFigures({
+          year,
+          uitValue,
+          grossFourthCategory:
+            grossFourthCategory + expected.expectedFourthCategory,
+          fourthCategoryWithholdings:
+            fourthCategoryWithholdings +
+            expected.expectedFourthCategoryWithholdings,
+          grossFifthCategory:
+            grossFifthCategory + expected.expectedFifthCategory,
+          fifthCategoryWithholdings,
+          deductibleItems,
+        });
+        yearEndForecast = {
+          asOf: todayKey,
+          fromDate,
+          toDate,
+          expectedFourthCategory: expected.expectedFourthCategory,
+          expectedFifthCategory: expected.expectedFifthCategory,
+          expectedFourthCategoryWithholdings:
+            expected.expectedFourthCategoryWithholdings,
+          projected: {
+            grossFourthCategory: combined.grossFourthCategory,
+            grossFifthCategory: combined.grossFifthCategory,
+            fourthCategoryWithholdings: combined.fourthCategoryWithholdings,
+            fifthCategoryWithholdings: combined.fifthCategoryWithholdings,
+            totalWithholdings: combined.totalWithholdings,
+            netTaxableIncome: combined.netTaxableIncome,
+            totalCalculatedTax: combined.totalCalculatedTax,
+            estimatedTaxDue: combined.estimatedTaxDue,
+            status: combined.status,
+          },
+        };
+      }
     }
 
     return { ...realFigures, yearEndForecast };
@@ -794,9 +817,18 @@ export class TaxService {
     const calendar = await this.getTaxCalendar(userId, fiscalYear);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { taxPaymentCategoryId: true },
+      select: {
+        taxPaymentCategoryId: true,
+        taxProfileEnabled: true,
+        taxCountry: true,
+      },
     });
-    const paymentCategoryId = user?.taxPaymentCategoryId ?? null;
+    // S7/D13: an inactive profile keeps the 12 calendar months but exposes no
+    // payment category, no payments and no upcoming due dates.
+    const sunatActive = isSunatProfileActive(user);
+    const paymentCategoryId = sunatActive
+      ? (user?.taxPaymentCategoryId ?? null)
+      : null;
 
     const now = new Date();
     const todayKey = zonedDateKey(now, LIMA_TIME_ZONE);
@@ -948,24 +980,26 @@ export class TaxService {
         ? calendar
         : await this.getTaxCalendar(userId, currentYear);
     const todayMs = Date.parse(`${todayKey}T00:00:00.000Z`);
-    const upcomingDueDates: UpcomingDueDate[] = upcomingCalendar.months
-      .filter((month) => month.dueDate >= todayKey)
-      .map((month) => ({
-        period: month.period,
-        dueDate: month.dueDate,
-        dueDateSource: month.dueDateSource,
-        status: month.status,
-        statusBasis: month.statusBasis,
-        daysUntil: Math.round(
-          (Date.parse(`${month.dueDate}T00:00:00.000Z`) - todayMs) / DAY_MS,
-        ),
-      }))
-      .sort((left, right) =>
-        left.dueDate === right.dueDate
-          ? left.period.localeCompare(right.period)
-          : left.dueDate.localeCompare(right.dueDate),
-      )
-      .slice(0, MONTHS_IN_FISCAL_YEAR);
+    const upcomingDueDates: UpcomingDueDate[] = sunatActive
+      ? upcomingCalendar.months
+          .filter((month) => month.dueDate >= todayKey)
+          .map((month) => ({
+            period: month.period,
+            dueDate: month.dueDate,
+            dueDateSource: month.dueDateSource,
+            status: month.status,
+            statusBasis: month.statusBasis,
+            daysUntil: Math.round(
+              (Date.parse(`${month.dueDate}T00:00:00.000Z`) - todayMs) / DAY_MS,
+            ),
+          }))
+          .sort((left, right) =>
+            left.dueDate === right.dueDate
+              ? left.period.localeCompare(right.period)
+              : left.dueDate.localeCompare(right.dueDate),
+          )
+          .slice(0, MONTHS_IN_FISCAL_YEAR)
+      : [];
 
     return {
       fiscalYear: calendar.fiscalYear,

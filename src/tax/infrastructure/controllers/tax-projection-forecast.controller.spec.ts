@@ -97,7 +97,18 @@ function buildService(fake: FakePrisma): {
 
 function emptyFake(): FakePrisma {
   const fake = new FakePrisma();
-  fake.users.push({ id: 'admin-1', taxRuc: '10705438233' });
+  fake.users.push({
+    id: 'admin-1',
+    taxRuc: '10705438233',
+    taxProfileEnabled: true,
+    taxCountry: 'PE',
+  });
+  fake.users.push({
+    id: 'user-1',
+    taxRuc: '10705438233',
+    taxProfileEnabled: true,
+    taxCountry: 'PE',
+  });
   fake.accounts.push({
     id: 'acc-pen',
     userId: 'user-1',

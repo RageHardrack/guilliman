@@ -9,19 +9,25 @@ import {
   currentLimaFiscalYear,
   limaFiscalYearRange,
 } from '../../../common/domain/lima-fiscal-year';
-import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 import {
-  RecurrenceFrequency,
-  RecurringIncome,
-  RecurringIncomeTaxCategory,
-  toRecurringIncomeTaxCategory,
-} from '../../domain/recurring-income.entity';
+  isSunatProfileActive,
+  SUNAT_PROFILE_REQUIRED_MESSAGE,
+} from '../../../tax/domain/sunat-profile';
+import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 import {
   CreateRecurringIncomeData,
   ReceiveIncomeOptions,
   RecurringIncomeRepositoryPort,
   UpdateRecurringIncomeData,
 } from '../../application/ports/recurring-income.repository.port';
+import {
+  INVALID_RECURRING_INCOME_TAX_CATEGORY_MESSAGE,
+  isRecurringIncomeTaxCategory,
+  RecurrenceFrequency,
+  RecurringIncome,
+  RecurringIncomeTaxCategory,
+  toRecurringIncomeTaxCategory,
+} from '../../domain/recurring-income.entity';
 
 type RecurringIncomeRow = {
   id: string;
@@ -49,17 +55,24 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
   ) {}
 
   async create(data: CreateRecurringIncomeData): Promise<RecurringIncome> {
+    const sunatActive = await this.isSunatProfileActiveForUser(data.userId);
+    const requestedTaxCategory = this.resolveRequestedTaxCategory(
+      data.taxCategory,
+      sunatActive,
+    );
     const { categoryTaxCategory } = await this.assertReferencesOwned(
       { accountId: data.accountId, categoryId: data.categoryId },
       data.userId,
     );
 
-    const taxCategory =
-      data.taxCategory ??
-      (categoryTaxCategory === 'FOURTH_CATEGORY_INCOME' ||
-      categoryTaxCategory === 'FIFTH_CATEGORY_INCOME'
-        ? categoryTaxCategory
-        : 'NONE');
+    // S7/D13: an inactive profile stores NONE and never derives a regime.
+    const taxCategory = !sunatActive
+      ? 'NONE'
+      : (requestedTaxCategory ??
+        (categoryTaxCategory === 'FOURTH_CATEGORY_INCOME' ||
+        categoryTaxCategory === 'FIFTH_CATEGORY_INCOME'
+          ? categoryTaxCategory
+          : 'NONE'));
 
     const created = await this.prisma.recurringIncome.create({
       data: {
@@ -99,6 +112,11 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
     userId: string,
     data: UpdateRecurringIncomeData,
   ): Promise<RecurringIncome> {
+    const sunatActive = await this.isSunatProfileActiveForUser(userId);
+    const requestedTaxCategory = this.resolveRequestedTaxCategory(
+      data.taxCategory,
+      sunatActive,
+    );
     await this.getOwnedRow(id, userId);
 
     if (data.accountId !== undefined || data.categoryId !== undefined) {
@@ -128,8 +146,8 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
         }),
         ...(data.nextDueDate && { nextDueDate: data.nextDueDate }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
-        ...(data.taxCategory !== undefined && {
-          taxCategory: data.taxCategory,
+        ...(requestedTaxCategory !== undefined && {
+          taxCategory: requestedTaxCategory,
         }),
       },
     });
@@ -143,10 +161,16 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
     options?: ReceiveIncomeOptions,
   ): Promise<{ recurringIncome: RecurringIncome; transactionId: string }> {
     const income = this.toDomain(await this.getOwnedRow(id, userId));
+    // S7/D13: an inactive profile keeps the pre-feature receipt path, so the
+    // effective regime is NONE regardless of what the row stored before.
+    const sunatActive = await this.isSunatProfileActiveForUser(userId);
+    const effectiveTaxCategory: RecurringIncomeTaxCategory = sunatActive
+      ? income.taxCategory
+      : 'NONE';
 
     // D2: every tax-field validation runs before any write, FX read or
     // balance movement.
-    const isFourth = income.taxCategory === 'FOURTH_CATEGORY_INCOME';
+    const isFourth = effectiveTaxCategory === 'FOURTH_CATEGORY_INCOME';
     const requestedWithholding = options?.taxWithholdingAmount;
     const hasWithholding =
       requestedWithholding !== undefined && requestedWithholding !== null;
@@ -228,7 +252,7 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
           date: receiptDate,
           note,
           recurringIncomeId: income.id,
-          taxCategory: income.taxCategory,
+          taxCategory: effectiveTaxCategory,
           taxWithholdingAmount,
           taxDocumentType: hasRhe ? 'RXH' : 'NONE',
           taxDocumentNumber: hasRhe ? trimmedDocumentNumber : null,
@@ -265,6 +289,9 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
     id: string,
     userId: string,
   ): Promise<{ updated: number }> {
+    if (!(await this.isSunatProfileActiveForUser(userId))) {
+      throw new BadRequestException(SUNAT_PROFILE_REQUIRED_MESSAGE);
+    }
     const income = this.toDomain(await this.getOwnedRow(id, userId));
     const fiscalYear = currentLimaFiscalYear();
     const { start, endExclusive } = limaFiscalYearRange(fiscalYear);
@@ -325,6 +352,32 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
     // The FK is ON DELETE SET NULL: income transactions stay and only lose the
     // link (D5).
     await this.prisma.recurringIncome.delete({ where: { id } });
+  }
+
+  private async isSunatProfileActiveForUser(userId: string): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { taxProfileEnabled: true, taxCountry: true },
+    });
+    return isSunatProfileActive(user);
+  }
+
+  private resolveRequestedTaxCategory(
+    value: unknown,
+    sunatActive: boolean,
+  ): RecurringIncomeTaxCategory | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (!sunatActive && value !== 'NONE') {
+      throw new BadRequestException(SUNAT_PROFILE_REQUIRED_MESSAGE);
+    }
+    if (!isRecurringIncomeTaxCategory(value)) {
+      throw new BadRequestException(
+        INVALID_RECURRING_INCOME_TAX_CATEGORY_MESSAGE,
+      );
+    }
+    return value;
   }
 
   /**

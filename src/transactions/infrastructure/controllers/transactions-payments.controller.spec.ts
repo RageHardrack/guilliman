@@ -22,6 +22,11 @@ describe('TransactionsController — SUNAT payment concept and period (S5, S6)',
 
   beforeEach(() => {
     fake = new FakePrisma();
+    fake.users.push({
+      id: 'user-1',
+      taxProfileEnabled: true,
+      taxCountry: 'PE',
+    });
     fake.accounts.push({
       id: 'acc-pen',
       userId: 'user-1',

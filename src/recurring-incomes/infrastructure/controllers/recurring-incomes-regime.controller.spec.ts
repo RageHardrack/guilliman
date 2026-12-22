@@ -31,7 +31,12 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
     vi.setSystemTime(new Date('2026-12-22T15:00:00.000Z'));
 
     fake = new FakePrisma();
-    fake.users.push({ id: 'user-1', taxRuc: '10705438233' });
+    fake.users.push({
+      id: 'user-1',
+      taxRuc: '10705438233',
+      taxProfileEnabled: true,
+      taxCountry: 'PE',
+    });
     fake.users.push({ id: 'user-2', taxRuc: '10705438234' });
     fake.accounts.push(
       { id: 'acc-pen', userId: 'user-1', currency: 'PEN', balance: 0 },

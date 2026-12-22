@@ -126,6 +126,22 @@ export class TaxController {
     return this.taxService.getDeductibleItems(userId, fiscalYear);
   }
 
+  @Get('history/:userId')
+  @ApiOperation({
+    summary:
+      'Obtener el historial SUNAT de un año fiscal (12 meses, pagos y próximos vencimientos)',
+  })
+  @ApiQuery({ name: 'year', required: false, type: Number, example: 2026 })
+  async getHistory(
+    @CurrentUser() user: { userId: string },
+    @Param('userId') userId: string,
+    @Query('year') year?: string,
+  ) {
+    this.assertRouteUser(user, userId);
+    const fiscalYear = year ? parseFiscalYearQuery(year) : currentFiscalYear();
+    return this.taxService.getTaxHistory(userId, fiscalYear);
+  }
+
   /**
    * The :userId in the route is kept for compatibility; it may only ever
    * point at the token user, otherwise the request is refused with 403 and

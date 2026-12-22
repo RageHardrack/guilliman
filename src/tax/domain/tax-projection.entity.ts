@@ -1,3 +1,5 @@
+import type { YearEndForecast } from './year-end-forecast';
+
 export interface TaxBracket {
   bracketNumber: number;
   description: string;
@@ -58,4 +60,7 @@ export interface TaxProjectionResult {
   // Saldo
   estimatedTaxDue: number; // Positivo: Por pagar | Negativo: Saldo a favor
   status: 'PAYMENT_DUE' | 'REFUND_DUE' | 'ZERO';
+
+  // D4: additive current-year estimate; null for other years
+  yearEndForecast: YearEndForecast | null;
 }

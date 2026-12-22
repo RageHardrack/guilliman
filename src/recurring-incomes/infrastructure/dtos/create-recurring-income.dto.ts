@@ -1,6 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-import type { RecurrenceFrequency } from '../../domain/recurring-income.entity';
+import type {
+  RecurrenceFrequency,
+  RecurringIncomeTaxCategory,
+} from '../../domain/recurring-income.entity';
 
 export class CreateRecurringIncomeDto {
   @ApiPropertyOptional({
@@ -79,4 +82,12 @@ export class CreateRecurringIncomeDto {
     example: '2026-12-15T00:00:00.000Z',
   })
   nextDueDate!: string;
+
+  @ApiPropertyOptional({
+    enum: ['NONE', 'FOURTH_CATEGORY_INCOME', 'FIFTH_CATEGORY_INCOME'],
+    description:
+      'Régimen SUNAT del ingreso recurrente; con perfil SUNAT activo (enabled y PE), si se omite en la creación se hereda de la categoría (solo 4ta/5ta, si no NONE). Sin perfil activo solo se acepta NONE y lo omitido queda en NONE',
+    example: 'FOURTH_CATEGORY_INCOME',
+  })
+  taxCategory?: RecurringIncomeTaxCategory;
 }

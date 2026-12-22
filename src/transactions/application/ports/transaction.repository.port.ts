@@ -1,3 +1,4 @@
+import type { TaxPaymentConcept } from '../../../tax/domain/tax-payment-period';
 import {
   TaxCategory,
   TaxDeductionType,
@@ -26,6 +27,8 @@ export interface CreateTransactionData {
   taxDocumentNumber?: string;
   taxWithholdingAmount?: number;
   taxDeductionType?: TaxDeductionType;
+  taxPaymentConcept?: TaxPaymentConcept | null;
+  taxPaymentPeriod?: string | null;
 }
 
 /**

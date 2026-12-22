@@ -9,6 +9,14 @@ import { Transaction as PrismaTransaction } from '@prisma/client';
 import { Transaction } from '../../domain/transaction.entity';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service';
 import {
+  isTaxPaymentConcept,
+  validateTaxPaymentPair,
+} from '../../../tax/domain/tax-payment-period';
+import {
+  isSunatProfileActive,
+  SUNAT_PROFILE_REQUIRED_MESSAGE,
+} from '../../../tax/domain/sunat-profile';
+import {
   CreateTransactionData,
   TransactionRepositoryPort,
   UpdateTransactionData,
@@ -19,6 +27,32 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(data: CreateTransactionData): Promise<Transaction> {
+    // S7/D13: an inactive SUNAT profile may not classify a payment.
+    if (
+      this.requestsTaxPaymentClassification(
+        data.taxPaymentConcept,
+        data.taxPaymentPeriod,
+      )
+    ) {
+      await this.assertSunatProfileActive(data.userId);
+    }
+    if (
+      data.taxPaymentConcept !== undefined &&
+      data.taxPaymentConcept !== null &&
+      !isTaxPaymentConcept(data.taxPaymentConcept)
+    ) {
+      throw new BadRequestException(
+        'taxPaymentConcept must be one of FOURTH_CATEGORY_ADVANCE, ANNUAL_REGULARIZATION, FINE, OTHER',
+      );
+    }
+    const paymentError = validateTaxPaymentPair(
+      data.taxPaymentConcept,
+      data.taxPaymentPeriod,
+    );
+    if (paymentError) {
+      throw new BadRequestException(paymentError);
+    }
+
     // Ownership of every referenced account and the category is verified
     // before the transaction: a foreign reference must never create a row
     // nor move a balance.
@@ -48,6 +82,8 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
           taxDocumentNumber: data.taxDocumentNumber,
           taxWithholdingAmount: data.taxWithholdingAmount ?? 0,
           taxDeductionType: data.taxDeductionType || 'NONE',
+          taxPaymentConcept: data.taxPaymentConcept ?? null,
+          taxPaymentPeriod: data.taxPaymentPeriod ?? null,
         },
       });
 
@@ -96,6 +132,44 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
     data: UpdateTransactionData,
   ): Promise<Transaction> {
     const existing = await this.getOwnedRow(id, userId);
+
+    // S7/D13: a non-null concept or period is refused for an inactive profile
+    // before any pair validation, row write or balance movement.
+    if (
+      this.requestsTaxPaymentClassification(
+        data.taxPaymentConcept,
+        data.taxPaymentPeriod,
+      )
+    ) {
+      await this.assertSunatProfileActive(userId);
+    }
+
+    // D6: validate the effective pair (patch merged with the stored row) before
+    // the balance revert/apply, so a 400 leaves the row and balances untouched.
+    const effectiveConcept =
+      data.taxPaymentConcept !== undefined
+        ? data.taxPaymentConcept
+        : (existing.taxPaymentConcept as CreateTransactionData['taxPaymentConcept']);
+    const effectivePeriod =
+      data.taxPaymentPeriod !== undefined
+        ? data.taxPaymentPeriod
+        : existing.taxPaymentPeriod;
+    if (
+      data.taxPaymentConcept !== undefined &&
+      data.taxPaymentConcept !== null &&
+      !isTaxPaymentConcept(data.taxPaymentConcept)
+    ) {
+      throw new BadRequestException(
+        'taxPaymentConcept must be one of FOURTH_CATEGORY_ADVANCE, ANNUAL_REGULARIZATION, FINE, OTHER',
+      );
+    }
+    const paymentError = validateTaxPaymentPair(
+      effectiveConcept,
+      effectivePeriod,
+    );
+    if (paymentError) {
+      throw new BadRequestException(paymentError);
+    }
 
     // Verify the new references before reverting or applying any balance:
     // a foreign account or category must leave the row and the balances
@@ -168,6 +242,12 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
           }),
           ...(data.taxDeductionType !== undefined && {
             taxDeductionType: data.taxDeductionType,
+          }),
+          ...(data.taxPaymentConcept !== undefined && {
+            taxPaymentConcept: data.taxPaymentConcept,
+          }),
+          ...(data.taxPaymentPeriod !== undefined && {
+            taxPaymentPeriod: data.taxPaymentPeriod,
           }),
         },
       });
@@ -255,6 +335,25 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
     return true;
   }
 
+  private requestsTaxPaymentClassification(
+    concept: unknown,
+    period: unknown,
+  ): boolean {
+    const hasConcept = concept !== undefined && concept !== null;
+    const hasPeriod = period !== undefined && period !== null;
+    return hasConcept || hasPeriod;
+  }
+
+  private async assertSunatProfileActive(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { taxProfileEnabled: true, taxCountry: true },
+    });
+    if (!isSunatProfileActive(user)) {
+      throw new BadRequestException(SUNAT_PROFILE_REQUIRED_MESSAGE);
+    }
+  }
+
   /**
    * Reads by { id, userId } so foreign and missing transactions both look
    * absent: the caller gets 404 and no balance is reverted or applied.
@@ -335,6 +434,8 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
       taxDocumentNumber: raw.taxDocumentNumber,
       taxWithholdingAmount: raw.taxWithholdingAmount,
       taxDeductionType: raw.taxDeductionType,
+      taxPaymentConcept: raw.taxPaymentConcept,
+      taxPaymentPeriod: raw.taxPaymentPeriod,
       createdAt: raw.createdAt,
       updatedAt: raw.updatedAt,
     });

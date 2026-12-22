@@ -72,6 +72,8 @@ export class TransactionsController {
       taxDocumentNumber: dto.taxDocumentNumber,
       taxWithholdingAmount: dto.taxWithholdingAmount,
       taxDeductionType: dto.taxDeductionType,
+      taxPaymentConcept: dto.taxPaymentConcept,
+      taxPaymentPeriod: dto.taxPaymentPeriod,
     });
     return transaction.toJSON();
   }

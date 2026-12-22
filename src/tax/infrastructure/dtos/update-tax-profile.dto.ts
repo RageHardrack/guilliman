@@ -1,11 +1,12 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateTaxProfileDto {
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: true,
-    description: 'Activar o desactivar el módulo tributario para este usuario',
+    description:
+      'Activar o desactivar el módulo tributario para este usuario; si se omite no cambia',
   })
-  taxProfileEnabled: boolean;
+  taxProfileEnabled?: boolean;
 
   @ApiPropertyOptional({
     example: 'PE',
@@ -19,4 +20,12 @@ export class UpdateTaxProfileDto {
     description: 'RUC de la persona natural (ej. RUC 10 o 15 para extranjeros)',
   })
   taxRuc?: string;
+
+  @ApiPropertyOptional({
+    example: 'cat-uuid-expense',
+    nullable: true,
+    description:
+      'Categoría EXPENSE del usuario cuyos gastos forman el historial de pagos SUNAT; requiere perfil SUNAT activo (enabled y PE) tras aplicar el PATCH; null desvincula, omitida no cambia',
+  })
+  taxPaymentCategoryId?: string | null;
 }

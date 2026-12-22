@@ -74,6 +74,13 @@ enum TaxDeductionType {
   DOMESTIC_WORKER
 }
 
+enum TaxPaymentConcept {
+  FOURTH_CATEGORY_ADVANCE
+  ANNUAL_REGULARIZATION
+  FINE
+  OTHER
+}
+
 enum BudgetGroup {
   NEEDS
   WANTS
@@ -96,11 +103,13 @@ model User {
   taxProfileEnabled    Boolean               @default(false)
   taxCountry           String                @default("PE")
   taxRuc               String?
+  taxPaymentCategoryId String?
   timezone             String?
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   accounts             Account[]
-  categories           Category[]
+  categories           Category[]            @relation("UserCategories")
+  taxPaymentCategory   Category?             @relation("TaxPaymentCategory", fields: [taxPaymentCategoryId], references: [id], onDelete: SetNull)
   transactions         Transaction[]
   budgets              Budget[]
   subscriptions        Subscription[]
@@ -111,6 +120,7 @@ model User {
   initialTaxCredits    InitialTaxCredit[]
   mcpTokens            McpToken[]
 
+  @@index([taxPaymentCategoryId])
   @@map("users")
 }
 
@@ -155,26 +165,27 @@ model Account {
 }
 
 model Category {
-  id                   String                @id @default(uuid())
-  userId               String
-  name                 String
-  icon                 String?
-  color                String?
-  type                 CategoryType          @default(EXPENSE)
-  parentId             String?
-  taxCategory          TaxCategory           @default(NONE)
-  taxDeductionType     TaxDeductionType      @default(NONE)
-  budgetGroup          BudgetGroup           @default(UNASSIGNED)
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
-  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent               Category?             @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
-  subcategories        Category[]            @relation("CategoryHierarchy")
-  transactions         Transaction[]
-  budgets              Budget[]
-  subscriptions        Subscription[]
-  recurringIncomes     RecurringIncome[]
-  transactionTemplates TransactionTemplate[]
+  id                      String                @id @default(uuid())
+  userId                  String
+  name                    String
+  icon                    String?
+  color                   String?
+  type                    CategoryType          @default(EXPENSE)
+  parentId                String?
+  taxCategory             TaxCategory           @default(NONE)
+  taxDeductionType        TaxDeductionType      @default(NONE)
+  budgetGroup             BudgetGroup           @default(UNASSIGNED)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  user                    User                  @relation("UserCategories", fields: [userId], references: [id], onDelete: Cascade)
+  taxPaymentCategoryUsers User[]                @relation("TaxPaymentCategory")
+  parent                  Category?             @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  subcategories           Category[]            @relation("CategoryHierarchy")
+  transactions            Transaction[]
+  budgets                 Budget[]
+  subscriptions           Subscription[]
+  recurringIncomes        RecurringIncome[]
+  transactionTemplates    TransactionTemplate[]
 
   @@map("categories")
 }
@@ -229,6 +240,7 @@ model RecurringIncome {
   customIntervalDays Int?
   nextDueDate        DateTime
   isActive           Boolean             @default(true)
+  taxCategory        TaxCategory         @default(NONE)
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -255,11 +267,13 @@ model Transaction {
   note                 String?
 
   // Metadatos tributarios (SUNAT / Tax Engine)
-  taxCategory          TaxCategory      @default(NONE)
-  taxDocumentType      TaxDocumentType  @default(NONE)
+  taxCategory          TaxCategory        @default(NONE)
+  taxDocumentType      TaxDocumentType    @default(NONE)
   taxDocumentNumber    String?
-  taxWithholdingAmount Float?           @default(0.0)
-  taxDeductionType     TaxDeductionType @default(NONE)
+  taxWithholdingAmount Float?             @default(0.0)
+  taxDeductionType     TaxDeductionType   @default(NONE)
+  taxPaymentConcept    TaxPaymentConcept?
+  taxPaymentPeriod     String?
 
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt

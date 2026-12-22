@@ -5,6 +5,30 @@ import {
 
 export type { RecurrenceFrequency };
 
+export type RecurringIncomeTaxCategory =
+  'NONE' | 'FOURTH_CATEGORY_INCOME' | 'FIFTH_CATEGORY_INCOME';
+
+export const RECURRING_INCOME_TAX_CATEGORIES: readonly RecurringIncomeTaxCategory[] =
+  ['NONE', 'FOURTH_CATEGORY_INCOME', 'FIFTH_CATEGORY_INCOME'];
+
+export const INVALID_RECURRING_INCOME_TAX_CATEGORY_MESSAGE =
+  'taxCategory must be one of NONE, FOURTH_CATEGORY_INCOME, FIFTH_CATEGORY_INCOME';
+
+export function isRecurringIncomeTaxCategory(
+  value: unknown,
+): value is RecurringIncomeTaxCategory {
+  return (
+    typeof value === 'string' &&
+    (RECURRING_INCOME_TAX_CATEGORIES as readonly string[]).includes(value)
+  );
+}
+
+export function toRecurringIncomeTaxCategory(
+  value: string | null | undefined,
+): RecurringIncomeTaxCategory {
+  return isRecurringIncomeTaxCategory(value) ? value : 'NONE';
+}
+
 export interface RecurringIncomeProps {
   id?: string;
   userId: string;
@@ -18,6 +42,7 @@ export interface RecurringIncomeProps {
   customIntervalDays?: number | null;
   nextDueDate: Date | string;
   isActive?: boolean;
+  taxCategory?: RecurringIncomeTaxCategory;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -41,6 +66,7 @@ export class RecurringIncome {
   readonly customIntervalDays?: number | null;
   readonly nextDueDate: Date;
   readonly isActive: boolean;
+  readonly taxCategory: RecurringIncomeTaxCategory;
   readonly createdAt?: Date;
   readonly updatedAt?: Date;
 
@@ -73,6 +99,7 @@ export class RecurringIncome {
         ? props.nextDueDate
         : new Date(props.nextDueDate);
     this.isActive = props.isActive !== undefined ? props.isActive : true;
+    this.taxCategory = toRecurringIncomeTaxCategory(props.taxCategory);
     this.createdAt = props.createdAt;
     this.updatedAt = props.updatedAt;
   }
@@ -102,6 +129,7 @@ export class RecurringIncome {
       customIntervalDays: this.customIntervalDays,
       nextDueDate: this.nextDueDate.toISOString(),
       isActive: this.isActive,
+      taxCategory: this.taxCategory,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };

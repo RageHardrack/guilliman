@@ -26,9 +26,6 @@ const SUNAT_PROFILE_REQUIRED_MESSAGE =
   'An active SUNAT profile is required for this feature';
 
 type CreateIncomeBody = Parameters<RecurringIncomesController['create']>[1];
-type UpdateIncomeBody = Parameters<RecurringIncomesController['update']>[2];
-type ReceiveBody = Parameters<RecurringIncomesController['receive']>[2];
-type UpdateProfileBody = Parameters<TaxController['updateProfile']>[2];
 type CreateTransactionBody = Parameters<TransactionsController['create']>[1];
 type UpdateTransactionBody = Parameters<TransactionsController['update']>[2];
 
@@ -273,7 +270,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
       });
       const updated = (await recurringController.update('ri-stored', user, {
         taxCategory: 'NONE',
-      } as UpdateIncomeBody)) as unknown as Record<string, unknown>;
+      })) as unknown as Record<string, unknown>;
       expect(updated.taxCategory).toBe('NONE');
       expect(
         fake.recurringIncomes.find((row) => row.id === 'ri-stored')
@@ -307,7 +304,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
           recurringController.update('ri-1', user, {
             name: 'Cambio',
             taxCategory,
-          } as UpdateIncomeBody),
+          }),
         );
       }
       expect(seeded).toMatchObject({
@@ -332,10 +329,10 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
       const updatedFourth = (await recurringController.update('ri-4ta', user, {
         name: 'Renombrado',
         categoryId: 'cat-5ta',
-      } as UpdateIncomeBody)) as unknown as Record<string, unknown>;
+      })) as unknown as Record<string, unknown>;
       const updatedFifth = (await recurringController.update('ri-5ta', user, {
         categoryId: 'cat-4ta',
-      } as UpdateIncomeBody)) as unknown as Record<string, unknown>;
+      })) as unknown as Record<string, unknown>;
 
       expect(updatedFourth).toMatchObject({
         name: 'Renombrado',
@@ -367,7 +364,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
       for (const id of ['ri-4ta', 'ri-5ta']) {
         const result = (await recurringController.receive(id, user, {
           receiptDate: '2026-11-20T15:00:00.000Z',
-        } as ReceiveBody)) as { transactionId: string };
+        })) as { transactionId: string };
 
         const created = fake.transactions.find(
           (row) => row.id === result.transactionId,
@@ -399,7 +396,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
         .receive('ri-1', user, {
           receiptDate: '2026-11-20T15:00:00.000Z',
           taxWithholdingAmount: 100,
-        } as ReceiveBody)
+        })
         .then(
           () => null,
           (error: unknown) => error,
@@ -413,7 +410,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
         .receive('ri-1', user, {
           receiptDate: '2026-11-20T15:00:00.000Z',
           taxDocumentNumber: 'E001-45',
-        } as ReceiveBody)
+        })
         .then(
           () => null,
           (error: unknown) => error,
@@ -460,7 +457,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
       await expectShared400(
         taxController.updateProfile(user, 'user-1', {
           taxPaymentCategoryId: 'cat-sunat',
-        } as UpdateProfileBody),
+        }),
       );
       expect(fake.users[0]).toMatchObject({
         taxProfileEnabled: false,
@@ -472,13 +469,13 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
         taxController.updateProfile(user, 'user-1', {
           taxPaymentCategoryId: 'cat-sunat',
           taxProfileEnabled: false,
-        } as UpdateProfileBody),
+        }),
       );
       await expectShared400(
         taxController.updateProfile(user, 'user-1', {
           taxPaymentCategoryId: 'cat-sunat',
           taxCountry: 'VE',
-        } as UpdateProfileBody),
+        }),
       );
       expect(fake.users[0]).toMatchObject({
         taxProfileEnabled: true,
@@ -494,7 +491,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
         taxPaymentCategoryId: 'cat-sunat',
         taxProfileEnabled: true,
         taxCountry: 'PE',
-      } as UpdateProfileBody);
+      });
 
       expect(patched).toMatchObject({
         taxProfileEnabled: true,
@@ -511,7 +508,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
 
       const patched = await taxController.updateProfile(user, 'user-1', {
         taxPaymentCategoryId: null,
-      } as UpdateProfileBody);
+      });
 
       expect(patched.taxPaymentCategoryId).toBeNull();
       expect(fake.users[0].taxPaymentCategoryId).toBeNull();
@@ -608,16 +605,16 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
         });
       }
 
-      const inactiveProjection = (await inactive.taxController.getProjection(
+      const inactiveProjection = await inactive.taxController.getProjection(
         user,
         'user-1',
         '2026',
-      )) as TaxProjectionResult;
-      const activeProjection = (await active.taxController.getProjection(
+      );
+      const activeProjection = await active.taxController.getProjection(
         user,
         'user-1',
         '2026',
-      )) as TaxProjectionResult;
+      );
 
       expect(inactiveProjection.yearEndForecast).toBeNull();
       expect(activeProjection.yearEndForecast).not.toBeNull();
@@ -743,18 +740,18 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
         taxPaymentPeriod: '2026-11',
         date: new Date('2026-11-15T15:00:00.000Z'),
       });
-      const beforeProjection = (await taxController.getProjection(
+      const beforeProjection = await taxController.getProjection(
         user,
         'user-1',
         '2026',
-      )) as TaxProjectionResult;
+      );
 
       const storedRecurring = fake.recurringIncomes.map((row) => ({ ...row }));
       const storedTransactions = fake.transactions.map((row) => ({ ...row }));
 
       const disabled = await taxController.updateProfile(user, 'user-1', {
         taxProfileEnabled: false,
-      } as UpdateProfileBody);
+      });
 
       expect(disabled.taxProfileEnabled).toBe(false);
       expect(disabled.taxPaymentCategoryId).toBe('cat-sunat');
@@ -762,11 +759,11 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
       expect(fake.transactions).toEqual(storedTransactions);
       expect(fake.users[0].taxPaymentCategoryId).toBe('cat-sunat');
 
-      const projection = (await taxController.getProjection(
+      const projection = await taxController.getProjection(
         user,
         'user-1',
         '2026',
-      )) as TaxProjectionResult;
+      );
       expect(projection.yearEndForecast).toBeNull();
       expect(preExistingProjection(projection)).toEqual(
         preExistingProjection(beforeProjection),
@@ -784,7 +781,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
       await expectShared400(
         taxController.updateProfile(user, 'user-1', {
           taxPaymentCategoryId: 'cat-sunat',
-        } as UpdateProfileBody),
+        }),
       );
       await expectShared400(
         transactionsController.create(user, {
@@ -809,7 +806,7 @@ describe('S7 — SUNAT gating for users without an active profile', () => {
 
       const received = (await recurringController.receive('ri-1', user, {
         receiptDate: '2026-11-20T15:00:00.000Z',
-      } as ReceiveBody)) as { transactionId: string };
+      })) as { transactionId: string };
       expect(
         fake.transactions.find((row) => row.id === received.transactionId),
       ).toMatchObject({

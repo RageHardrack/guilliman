@@ -9,7 +9,7 @@ import { lastRucDigit } from './domain/ruc-digit';
 import { isRheIssued, isRheRow } from './domain/rhe-issuance';
 import { penOrRawAmount } from '../common/domain/pen-conversion';
 import { collectCategorySubtreeIds } from './domain/category-tree';
-import type { TaxPaymentConcept } from './domain/tax-payment-period';
+import { limaFiscalYearRange } from '../common/domain/lima-fiscal-year';
 import type { ExchangeRates } from '../monthly-plan/domain/monthly-plan';
 import { computeProjectionFigures } from './domain/tax-projection-calculator';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
@@ -26,10 +26,6 @@ import type {
   ForecastRecurringIncome,
   YearEndForecast,
 } from './domain/year-end-forecast';
-import {
-  currentLimaFiscalYear,
-  limaFiscalYearRange,
-} from '../common/domain/lima-fiscal-year';
 import {
   sunatDueDate,
   sunatDueDateSource,
@@ -887,8 +883,7 @@ export class TaxService {
       const yearString = yearPrefix(fiscalYear);
 
       for (const row of paymentRows) {
-        const concept = (row.taxPaymentConcept ??
-          null) as TaxPaymentConcept | null;
+        const concept = row.taxPaymentConcept ?? null;
         const period = row.taxPaymentPeriod ?? null;
         const base: TaxHistoryPayment = {
           id: row.id,

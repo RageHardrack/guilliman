@@ -78,6 +78,36 @@ export interface FakeInitialTaxCredit {
 
 type Where = Record<string, unknown>;
 
+function stringValue(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value;
+  if (
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint'
+  ) {
+    return String(value);
+  }
+  return fallback;
+}
+
+function whereId(where: Where | undefined): string {
+  return stringValue(where?.id, '');
+}
+
+function resolveDate(value: unknown, fallback: Date): Date {
+  if (value instanceof Date) return value;
+  if (!value) return fallback;
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint'
+  ) {
+    return new Date(String(value));
+  }
+  return fallback;
+}
+
 function compareValues(
   value: unknown,
   expected: unknown,
@@ -215,11 +245,11 @@ export class FakePrisma {
 
   user = {
     findUnique: async ({ where }: Args): Promise<FakeUser | null> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       return this.users.find((user) => user.id === id) ?? null;
     },
     update: async ({ where, data }: Args): Promise<FakeUser> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       const found = this.users.find((user) => user.id === id);
       if (!found) {
         throw new Error(`User ${id} not found`);
@@ -237,11 +267,11 @@ export class FakePrisma {
       );
     },
     findUnique: async ({ where }: Args): Promise<FakeAccount | null> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       return this.accounts.find((account) => account.id === id) ?? null;
     },
     update: async ({ where, data }: Args): Promise<FakeAccount> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       const found = this.accounts.find((account) => account.id === id);
       if (!found) {
         throw new Error(`Account ${id} not found`);
@@ -264,7 +294,7 @@ export class FakePrisma {
         .map((category) => ({ ...category }));
     },
     delete: async ({ where }: Args): Promise<FakeCategory> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       const index = this.categories.findIndex((category) => category.id === id);
       if (index < 0) {
         throw new Error(`Category ${id} not found`);
@@ -308,8 +338,8 @@ export class FakePrisma {
         name: String(payload.name),
         amount: Number(payload.amount),
         isEstimated: Boolean(payload.isEstimated ?? false),
-        currency: String(payload.currency ?? 'USD'),
-        frequency: String(payload.frequency ?? 'MONTHLY'),
+        currency: stringValue(payload.currency, 'USD'),
+        frequency: stringValue(payload.frequency, 'MONTHLY'),
         customIntervalDays:
           (payload.customIntervalDays as number | null | undefined) ?? null,
         nextDueDate:
@@ -317,7 +347,7 @@ export class FakePrisma {
             ? payload.nextDueDate
             : new Date(String(payload.nextDueDate)),
         isActive: Boolean(payload.isActive ?? true),
-        taxCategory: String(payload.taxCategory ?? 'NONE'),
+        taxCategory: stringValue(payload.taxCategory, 'NONE'),
         createdAt: now,
         updatedAt: now,
       };
@@ -325,7 +355,7 @@ export class FakePrisma {
       return { ...created };
     },
     update: async ({ where, data }: Args): Promise<FakeRecurringIncome> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       const found = this.recurringIncomes.find((income) => income.id === id);
       if (!found) {
         throw new Error(`Recurring income ${id} not found`);
@@ -334,7 +364,7 @@ export class FakePrisma {
       return { ...found };
     },
     delete: async ({ where }: Args): Promise<FakeRecurringIncome> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       const index = this.recurringIncomes.findIndex(
         (income) => income.id === id,
       );
@@ -375,7 +405,7 @@ export class FakePrisma {
     }: Args): Promise<FakeTransaction & { account: { currency: string } }> => {
       const now = new Date();
       const payload = data ?? {};
-      const type = String(payload.type ?? 'EXPENSE');
+      const type = stringValue(payload.type, 'EXPENSE');
       const created: FakeTransaction = {
         id: this.nextId('tx'),
         userId: String(payload.userId),
@@ -392,19 +422,14 @@ export class FakePrisma {
         recurringIncomeId:
           (payload.recurringIncomeId as string | null | undefined) ?? null,
         type,
-        date:
-          payload.date instanceof Date
-            ? payload.date
-            : payload.date
-              ? new Date(String(payload.date))
-              : now,
+        date: resolveDate(payload.date, now),
         note: (payload.note as string | null | undefined) ?? null,
-        taxCategory: String(payload.taxCategory ?? 'NONE'),
-        taxDocumentType: String(payload.taxDocumentType ?? 'NONE'),
+        taxCategory: stringValue(payload.taxCategory, 'NONE'),
+        taxDocumentType: stringValue(payload.taxDocumentType, 'NONE'),
         taxDocumentNumber:
           (payload.taxDocumentNumber as string | null | undefined) ?? null,
         taxWithholdingAmount: Number(payload.taxWithholdingAmount ?? 0),
-        taxDeductionType: String(payload.taxDeductionType ?? 'NONE'),
+        taxDeductionType: stringValue(payload.taxDeductionType, 'NONE'),
         taxPaymentConcept:
           (payload.taxPaymentConcept as string | null | undefined) ?? null,
         taxPaymentPeriod:
@@ -419,7 +444,7 @@ export class FakePrisma {
       where,
       data,
     }: Args): Promise<FakeTransaction & { account: { currency: string } }> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       const found = this.transactions.find(
         (transaction) => transaction.id === id,
       );
@@ -432,7 +457,7 @@ export class FakePrisma {
     delete: async ({
       where,
     }: Args): Promise<FakeTransaction & { account: { currency: string } }> => {
-      const id = String(where?.id ?? '');
+      const id = whereId(where);
       const index = this.transactions.findIndex(
         (transaction) => transaction.id === id,
       );

@@ -16,7 +16,6 @@ import type { ResolveTransactionExchangeRateUseCase } from '../../../transaction
 type CreateBody = Parameters<RecurringIncomesController['create']>[1] & {
   taxCategory?: string;
 };
-type UpdateBody = Record<string, unknown>;
 type ReceiveBody = Parameters<RecurringIncomesController['receive']>[2];
 
 const user = { userId: 'user-1' };
@@ -97,7 +96,7 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
   const createIncome = async (
     overrides: Partial<CreateBody> = {},
   ): Promise<Record<string, unknown>> =>
-    (await controller.create(user, {
+    await controller.create(user, {
       userId: 'ignored',
       accountId: 'acc-pen',
       categoryId: 'cat-4ta',
@@ -107,7 +106,7 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
       frequency: 'MONTHLY',
       nextDueDate: '2026-11-15T15:00:00.000Z',
       ...overrides,
-    } as CreateBody)) as Record<string, unknown>;
+    });
 
   const seedIncome = (
     overrides: Partial<(typeof fake.recurringIncomes)[number]> = {},
@@ -239,13 +238,13 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
 
       const moved = (await controller.update('ri-1', user, {
         categoryId: 'cat-5ta',
-      } as UpdateBody)) as { taxCategory: string; categoryId: string };
+      })) as { taxCategory: string; categoryId: string };
       expect(moved.categoryId).toBe('cat-5ta');
       expect(moved.taxCategory).toBe('FOURTH_CATEGORY_INCOME');
 
       const changed = (await controller.update('ri-1', user, {
         taxCategory: 'FIFTH_CATEGORY_INCOME',
-      } as UpdateBody)) as { taxCategory: string };
+      })) as { taxCategory: string };
       expect(changed.taxCategory).toBe('FIFTH_CATEGORY_INCOME');
       expect(fake.recurringIncomes[0].taxCategory).toBe(
         'FIFTH_CATEGORY_INCOME',
@@ -261,7 +260,7 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
         receiptDate: '2026-11-20T15:00:00.000Z',
         taxWithholdingAmount: 120,
         taxDocumentNumber: 'E001-45',
-      } as ReceiveBody)) as {
+      })) as {
         transactionId: string;
         recurringIncome: Record<string, unknown>;
       };
@@ -307,13 +306,13 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
 
       const fourth = (await controller.receive('ri-4ta', user, {
         receiptDate: '2026-11-20T15:00:00.000Z',
-      } as ReceiveBody)) as { transactionId: string };
+      })) as { transactionId: string };
       const fifth = (await controller.receive('ri-5ta', user, {
         receiptDate: '2026-11-20T15:00:00.000Z',
-      } as ReceiveBody)) as { transactionId: string };
+      })) as { transactionId: string };
       const none = (await controller.receive('ri-none', user, {
         receiptDate: '2026-11-20T15:00:00.000Z',
-      } as ReceiveBody)) as { transactionId: string };
+      })) as { transactionId: string };
 
       expect(
         fake.transactions.find((row) => row.id === fourth.transactionId),
@@ -339,18 +338,18 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
       }> = [
         {
           regime: 'FIFTH_CATEGORY_INCOME',
-          body: { taxWithholdingAmount: 100 } as ReceiveBody,
+          body: { taxWithholdingAmount: 100 },
           message:
             'taxWithholdingAmount is only allowed for fourth category income',
         },
         {
           regime: 'FOURTH_CATEGORY_INCOME',
-          body: { taxWithholdingAmount: -1 } as ReceiveBody,
+          body: { taxWithholdingAmount: -1 },
           message: 'taxWithholdingAmount must be greater than or equal to 0',
         },
         {
           regime: 'NONE',
-          body: { taxDocumentNumber: 'E001-45' } as ReceiveBody,
+          body: { taxDocumentNumber: 'E001-45' },
           message:
             'taxDocumentNumber is only allowed for fourth category income',
         },
@@ -395,11 +394,11 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
         receiptDate: '2026-11-20T15:00:00.000Z',
         taxWithholdingAmount: 0,
         taxDocumentNumber: '',
-      } as ReceiveBody)) as { transactionId: string };
+      })) as { transactionId: string };
       const fourth = (await controller.receive('ri-4ta', user, {
         receiptDate: '2026-11-20T15:00:00.000Z',
         taxDocumentNumber: '   ',
-      } as ReceiveBody)) as { transactionId: string };
+      })) as { transactionId: string };
 
       expect(
         fake.transactions.find((row) => row.id === fifth.transactionId),
@@ -425,7 +424,7 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
         receiptDate: '2026-11-20T15:00:00.000Z',
         taxWithholdingAmount: 120,
         taxDocumentNumber: 'E001-45',
-      } as ReceiveBody)) as { transactionId: string };
+      })) as { transactionId: string };
 
       const taxService = new TaxService(
         fake as unknown as PrismaService,
@@ -515,10 +514,8 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
 
       await controller.update('ri-1', user, {
         taxCategory: 'FOURTH_CATEGORY_INCOME',
-      } as UpdateBody);
-      const first = (await controller.applyTaxCategory('ri-1', user)) as {
-        updated: number;
-      };
+      });
+      const first = await controller.applyTaxCategory('ri-1', user);
 
       expect(first).toEqual({ updated: 2 });
       expect(currentA.taxCategory).toBe('FOURTH_CATEGORY_INCOME');
@@ -529,9 +526,7 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
       expect(previousYear.taxCategory).toBe('NONE');
 
       const snapshot = fake.transactions.map((row) => ({ ...row }));
-      const second = (await controller.applyTaxCategory('ri-1', user)) as {
-        updated: number;
-      };
+      const second = await controller.applyTaxCategory('ri-1', user);
       expect(second).toEqual({ updated: 0 });
       expect(fake.transactions).toEqual(snapshot);
     });
@@ -565,7 +560,7 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
 
       await controller.update('ri-1', user, {
         taxCategory: 'FIFTH_CATEGORY_INCOME',
-      } as UpdateBody);
+      });
       expect(await controller.applyTaxCategory('ri-1', user)).toEqual({
         updated: 2,
       });
@@ -623,7 +618,7 @@ describe('RecurringIncomesController — SUNAT regime, receipt and apply (S2, S4
 
       await controller.update('ri-1', user, {
         taxCategory: 'FOURTH_CATEGORY_INCOME',
-      } as UpdateBody);
+      });
       expect(await controller.applyTaxCategory('ri-1', user)).toEqual({
         updated: 1,
       });

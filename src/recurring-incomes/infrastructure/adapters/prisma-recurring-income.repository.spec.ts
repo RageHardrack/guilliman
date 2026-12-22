@@ -5,7 +5,6 @@ import { describe, expect, it, beforeEach, vi, type Mock } from 'vitest';
 import { RecurringIncome } from '../../domain/recurring-income.entity';
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service';
 import { PrismaRecurringIncomeRepository } from './prisma-recurring-income.repository';
-import { AccountCurrencyPort } from '../../../transactions/application/ports/account-currency.port';
 import { GetSunatBuyRateUseCase } from '../../../exchange-rates/application/use-cases/get-sunat-buy-rate.use-case';
 import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 
@@ -434,7 +433,7 @@ describe('PrismaRecurringIncomeRepository', () => {
       const findCurrency = vi.fn().mockResolvedValue('PEN');
       const useCase = new ResolveTransactionExchangeRateUseCase(
         { getBuyRate } as unknown as GetSunatBuyRateUseCase,
-        { findCurrency } as unknown as AccountCurrencyPort,
+        { findCurrency },
       );
       repository = buildRepository(useCase);
       const receiptDate = new Date('2026-11-16T12:00:00.000Z');
@@ -464,7 +463,7 @@ describe('PrismaRecurringIncomeRepository', () => {
       const findCurrency = vi.fn().mockResolvedValue('PEN');
       const useCase = new ResolveTransactionExchangeRateUseCase(
         { getBuyRate } as unknown as GetSunatBuyRateUseCase,
-        { findCurrency } as unknown as AccountCurrencyPort,
+        { findCurrency },
       );
       repository = buildRepository(useCase);
 

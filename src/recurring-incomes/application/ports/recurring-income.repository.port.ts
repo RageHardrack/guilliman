@@ -1,6 +1,7 @@
 import {
   RecurrenceFrequency,
   RecurringIncome,
+  RecurringIncomeTaxCategory,
 } from '../../domain/recurring-income.entity';
 
 export interface ReceiveIncomeOptions {
@@ -9,6 +10,8 @@ export interface ReceiveIncomeOptions {
   exchangeRate?: number;
   accountId?: string;
   note?: string;
+  taxWithholdingAmount?: number | null;
+  taxDocumentNumber?: string | null;
 }
 
 /**
@@ -27,6 +30,7 @@ export interface CreateRecurringIncomeData {
   customIntervalDays?: number | null;
   nextDueDate: Date;
   isActive?: boolean;
+  taxCategory?: RecurringIncomeTaxCategory;
 }
 
 /**
@@ -59,6 +63,11 @@ export abstract class RecurringIncomeRepositoryPort {
     userId: string,
     options?: ReceiveIncomeOptions,
   ): Promise<{ recurringIncome: RecurringIncome; transactionId: string }>;
+
+  abstract applyTaxCategory(
+    id: string,
+    userId: string,
+  ): Promise<{ updated: number }>;
 
   abstract delete(id: string, userId: string): Promise<void>;
 }

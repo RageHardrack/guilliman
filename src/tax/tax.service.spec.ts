@@ -23,6 +23,9 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
       transaction: {
         findMany: vi.fn(),
       },
+      recurringIncome: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
       initialTaxCredit: {
         findUnique: vi.fn().mockResolvedValue(null),
       },
@@ -201,6 +204,7 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           taxProfileEnabled: true,
           taxCountry: 'PE',
           taxRuc: '10456789013',
+          taxPaymentCategoryId: null,
         });
       });
 
@@ -231,6 +235,7 @@ describe('TaxService (SUNAT 4ta y 5ta Categoría)', () => {
           taxProfileEnabled: true,
           taxCountry: 'PE',
           taxRuc: '10456789013',
+          taxPaymentCategoryId: null,
         });
       });
 
@@ -606,6 +611,9 @@ describe('TaxService S9 — November 2026 ground truth', () => {
       },
       transaction: {
         findMany: vi.fn(),
+      },
+      recurringIncome: {
+        findMany: vi.fn().mockResolvedValue([]),
       },
       initialTaxCredit: {
         findUnique: vi.fn().mockResolvedValue({ amount: 2800 }),
@@ -1173,6 +1181,9 @@ describe('TaxService S2/S5 — el calendario SUNAT es el de Lima', () => {
         findUnique: vi.fn().mockResolvedValue({ taxRuc: '10705438233' }),
       },
       transaction: { findMany: vi.fn() },
+      recurringIncome: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
       initialTaxCredit: {
         findUnique: vi.fn().mockResolvedValue({ amount: 0 }),
       },

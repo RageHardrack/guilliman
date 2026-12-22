@@ -5,6 +5,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -20,6 +21,10 @@ import { CurrentUser } from '../../../auth/current-user.decorator';
 import { CreateTransactionDto } from '../dtos/create-transaction.dto';
 import { UpdateTransactionDto } from '../dtos/update-transaction.dto';
 import { TransactionRepositoryPort } from '../../application/ports/transaction.repository.port';
+import {
+  isTaxPaymentConcept,
+  validateTaxPaymentPair,
+} from '../../../tax/domain/tax-payment-period';
 import { ResolveTransactionExchangeRateUseCase } from '../../application/use-cases/resolve-transaction-exchange-rate.use-case';
 
 @ApiTags('Transactions')
@@ -44,6 +49,24 @@ export class TransactionsController {
     @CurrentUser() user: { userId: string },
     @Body() dto: CreateTransactionDto,
   ) {
+    // D6: validate the pair before any read or write.
+    if (
+      dto.taxPaymentConcept !== undefined &&
+      dto.taxPaymentConcept !== null &&
+      !isTaxPaymentConcept(dto.taxPaymentConcept)
+    ) {
+      throw new BadRequestException(
+        'taxPaymentConcept must be one of FOURTH_CATEGORY_ADVANCE, ANNUAL_REGULARIZATION, FINE, OTHER',
+      );
+    }
+    const paymentError = validateTaxPaymentPair(
+      dto.taxPaymentConcept,
+      dto.taxPaymentPeriod,
+    );
+    if (paymentError) {
+      throw new BadRequestException(paymentError);
+    }
+
     // S3: the rate to store is decided for every create. A USD income gets
     // SUNAT's official buy rate of its date; anything else keeps exactly the
     // rate the caller sent, which is today's behavior.
@@ -72,6 +95,8 @@ export class TransactionsController {
       taxDocumentNumber: dto.taxDocumentNumber,
       taxWithholdingAmount: dto.taxWithholdingAmount,
       taxDeductionType: dto.taxDeductionType,
+      taxPaymentConcept: dto.taxPaymentConcept,
+      taxPaymentPeriod: dto.taxPaymentPeriod,
     });
     return transaction.toJSON();
   }

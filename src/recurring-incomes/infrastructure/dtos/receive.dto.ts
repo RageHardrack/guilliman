@@ -31,4 +31,18 @@ export class ReceiveDto {
     example: 'Cobro recurrente: Sueldo',
   })
   note?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Retención de 8% (PEN) sugerida y editable; solo permitida para ingresos de 4ta categoría',
+    example: 120,
+  })
+  taxWithholdingAmount?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Número de Recibo por Honorarios (RHE) opcional; solo permitido para ingresos de 4ta categoría',
+    example: 'E001-45',
+  })
+  taxDocumentNumber?: string;
 }

@@ -1,3 +1,5 @@
+import type { TaxPaymentConcept } from '../../tax/domain/tax-payment-period';
+
 export type TransactionType = 'INCOME' | 'EXPENSE' | 'TRANSFER';
 export type TaxCategory =
   | 'NONE'
@@ -32,6 +34,8 @@ export interface TransactionProps {
   taxDocumentNumber?: string | null;
   taxWithholdingAmount?: number | null;
   taxDeductionType?: TaxDeductionType;
+  taxPaymentConcept?: TaxPaymentConcept | null;
+  taxPaymentPeriod?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -90,6 +94,12 @@ export class Transaction {
   get taxDeductionType(): TaxDeductionType {
     return this.props.taxDeductionType || 'NONE';
   }
+  get taxPaymentConcept(): TaxPaymentConcept | null {
+    return this.props.taxPaymentConcept ?? null;
+  }
+  get taxPaymentPeriod(): string | null {
+    return this.props.taxPaymentPeriod ?? null;
+  }
   get createdAt(): Date {
     return this.props.createdAt;
   }
@@ -98,6 +108,10 @@ export class Transaction {
   }
 
   toJSON(): TransactionProps {
-    return { ...this.props };
+    return {
+      ...this.props,
+      taxPaymentConcept: this.taxPaymentConcept,
+      taxPaymentPeriod: this.taxPaymentPeriod,
+    };
   }
 }

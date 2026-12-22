@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 import type { TransactionType } from '../../domain/transaction.entity';
+import type { TaxPaymentConcept } from '../../../tax/domain/tax-payment-period';
 
 export class UpdateTransactionDto {
   @ApiPropertyOptional({
@@ -115,4 +116,18 @@ export class UpdateTransactionDto {
     | 'RENTAL'
     | 'PROFESSIONAL_SERVICE'
     | 'DOMESTIC_WORKER';
+
+  @ApiPropertyOptional({
+    enum: ['FOURTH_CATEGORY_ADVANCE', 'ANNUAL_REGULARIZATION', 'FINE', 'OTHER'],
+    example: 'FOURTH_CATEGORY_ADVANCE',
+    description: 'Concepto de pago SUNAT (opcional)',
+  })
+  taxPaymentConcept?: TaxPaymentConcept | null;
+
+  @ApiPropertyOptional({
+    example: '2026-11',
+    description:
+      'Período del pago SUNAT: YYYY-MM para pago a cuenta 4ta, YYYY para regularización anual, YYYY o YYYY-MM para multa/otro',
+  })
+  taxPaymentPeriod?: string | null;
 }

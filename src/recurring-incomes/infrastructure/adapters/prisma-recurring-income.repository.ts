@@ -6,10 +6,16 @@ import {
 
 import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service';
 import {
+  currentLimaFiscalYear,
+  limaFiscalYearRange,
+} from '../../../common/domain/lima-fiscal-year';
+import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
+import {
   RecurrenceFrequency,
   RecurringIncome,
+  RecurringIncomeTaxCategory,
+  toRecurringIncomeTaxCategory,
 } from '../../domain/recurring-income.entity';
-import { ResolveTransactionExchangeRateUseCase } from '../../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 import {
   CreateRecurringIncomeData,
   ReceiveIncomeOptions,
@@ -30,6 +36,7 @@ type RecurringIncomeRow = {
   customIntervalDays: number | null;
   nextDueDate: Date;
   isActive: boolean;
+  taxCategory: string;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -42,10 +49,17 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
   ) {}
 
   async create(data: CreateRecurringIncomeData): Promise<RecurringIncome> {
-    await this.assertReferencesOwned(
+    const { categoryTaxCategory } = await this.assertReferencesOwned(
       { accountId: data.accountId, categoryId: data.categoryId },
       data.userId,
     );
+
+    const taxCategory =
+      data.taxCategory ??
+      (categoryTaxCategory === 'FOURTH_CATEGORY_INCOME' ||
+      categoryTaxCategory === 'FIFTH_CATEGORY_INCOME'
+        ? categoryTaxCategory
+        : 'NONE');
 
     const created = await this.prisma.recurringIncome.create({
       data: {
@@ -60,6 +74,7 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
         customIntervalDays: data.customIntervalDays ?? null,
         nextDueDate: data.nextDueDate,
         isActive: data.isActive !== undefined ? data.isActive : true,
+        taxCategory,
       },
     });
 
@@ -113,6 +128,9 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
         }),
         ...(data.nextDueDate && { nextDueDate: data.nextDueDate }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
+        ...(data.taxCategory !== undefined && {
+          taxCategory: data.taxCategory,
+        }),
       },
     });
 
@@ -125,6 +143,32 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
     options?: ReceiveIncomeOptions,
   ): Promise<{ recurringIncome: RecurringIncome; transactionId: string }> {
     const income = this.toDomain(await this.getOwnedRow(id, userId));
+
+    // D2: every tax-field validation runs before any write, FX read or
+    // balance movement.
+    const isFourth = income.taxCategory === 'FOURTH_CATEGORY_INCOME';
+    const requestedWithholding = options?.taxWithholdingAmount;
+    const hasWithholding =
+      requestedWithholding !== undefined && requestedWithholding !== null;
+    if (hasWithholding && requestedWithholding < 0) {
+      throw new BadRequestException(
+        'taxWithholdingAmount must be greater than or equal to 0',
+      );
+    }
+    if (hasWithholding && requestedWithholding > 0 && !isFourth) {
+      throw new BadRequestException(
+        'taxWithholdingAmount is only allowed for fourth category income',
+      );
+    }
+    const trimmedDocumentNumber = (options?.taxDocumentNumber ?? '').trim();
+    if (trimmedDocumentNumber.length > 0 && !isFourth) {
+      throw new BadRequestException(
+        'taxDocumentNumber is only allowed for fourth category income',
+      );
+    }
+    const taxWithholdingAmount =
+      isFourth && hasWithholding ? requestedWithholding : 0;
+    const hasRhe = isFourth && trimmedDocumentNumber.length > 0;
 
     const receiptDate = options?.receiptDate || new Date();
     const nextDate = income.calculateNextDueDate();
@@ -184,6 +228,10 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
           date: receiptDate,
           note,
           recurringIncomeId: income.id,
+          taxCategory: income.taxCategory,
+          taxWithholdingAmount,
+          taxDocumentType: hasRhe ? 'RXH' : 'NONE',
+          taxDocumentNumber: hasRhe ? trimmedDocumentNumber : null,
         },
       });
 
@@ -211,6 +259,65 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
       transactionId: result.transactionId,
       recurringIncome: this.toDomain(result.recurringIncome),
     };
+  }
+
+  async applyTaxCategory(
+    id: string,
+    userId: string,
+  ): Promise<{ updated: number }> {
+    const income = this.toDomain(await this.getOwnedRow(id, userId));
+    const fiscalYear = currentLimaFiscalYear();
+    const { start, endExclusive } = limaFiscalYearRange(fiscalYear);
+    const isFourth = income.taxCategory === 'FOURTH_CATEGORY_INCOME';
+
+    return this.prisma.$transaction(async (tx) => {
+      const targets = await tx.transaction.findMany({
+        where: {
+          userId,
+          recurringIncomeId: id,
+          type: 'INCOME',
+          date: { gte: start, lt: endExclusive },
+        },
+        select: {
+          id: true,
+          taxCategory: true,
+          taxWithholdingAmount: true,
+          taxDocumentType: true,
+          taxDocumentNumber: true,
+        },
+      });
+
+      let updated = 0;
+      for (const row of targets) {
+        const hasRheDocument = row.taxDocumentType === 'RXH';
+        const categoryChanged = row.taxCategory !== income.taxCategory;
+        const withholdingChanged = !isFourth && row.taxWithholdingAmount !== 0;
+        const documentChanged = !isFourth && hasRheDocument;
+
+        if (!categoryChanged && !withholdingChanged && !documentChanged) {
+          continue;
+        }
+
+        const data: {
+          taxCategory: RecurringIncomeTaxCategory;
+          taxWithholdingAmount?: number;
+          taxDocumentType?: 'NONE';
+          taxDocumentNumber?: string | null;
+        } = { taxCategory: income.taxCategory };
+        if (!isFourth) {
+          data.taxWithholdingAmount = 0;
+          if (hasRheDocument) {
+            data.taxDocumentType = 'NONE';
+            data.taxDocumentNumber = null;
+          }
+        }
+
+        await tx.transaction.update({ where: { id: row.id }, data });
+        updated += 1;
+      }
+
+      return { updated };
+    });
   }
 
   async delete(id: string, userId: string): Promise<void> {
@@ -245,8 +352,12 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
   private async assertReferencesOwned(
     references: { accountId?: string; categoryId?: string | null },
     userId: string,
-  ): Promise<{ accountCurrency: string | null }> {
+  ): Promise<{
+    accountCurrency: string | null;
+    categoryTaxCategory: string | null;
+  }> {
     let accountCurrency: string | null = null;
+    let categoryTaxCategory: string | null = null;
 
     if (references.accountId) {
       const account = await this.prisma.account.findFirst({
@@ -274,12 +385,16 @@ export class PrismaRecurringIncomeRepository implements RecurringIncomeRepositor
           'Referenced category must be an income category',
         );
       }
+      categoryTaxCategory = category.taxCategory ?? null;
     }
 
-    return { accountCurrency };
+    return { accountCurrency, categoryTaxCategory };
   }
 
   private toDomain(record: RecurringIncomeRow): RecurringIncome {
-    return new RecurringIncome(record);
+    return new RecurringIncome({
+      ...record,
+      taxCategory: toRecurringIncomeTaxCategory(record.taxCategory),
+    });
   }
 }

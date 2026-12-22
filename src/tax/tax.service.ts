@@ -2,56 +2,83 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 
 import { lastRucDigit } from './domain/ruc-digit';
 import { isRheIssued, isRheRow } from './domain/rhe-issuance';
 import { penOrRawAmount } from '../common/domain/pen-conversion';
+import { collectCategorySubtreeIds } from './domain/category-tree';
+import type { TaxPaymentConcept } from './domain/tax-payment-period';
+import type { ExchangeRates } from '../monthly-plan/domain/monthly-plan';
+import { computeProjectionFigures } from './domain/tax-projection-calculator';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { UpdateTaxProfileDto } from './infrastructure/dtos/update-tax-profile.dto';
+import {
+  nextDayKey,
+  summarizeExpectedReceipts,
+} from './domain/year-end-forecast';
 import {
   TaxDeductibleItem,
   TaxProjectionResult,
 } from './domain/tax-projection.entity';
+import type {
+  ForecastRecurringIncome,
+  YearEndForecast,
+} from './domain/year-end-forecast';
 import {
-  LIMA_TIME_ZONE,
-  zonedDateKey,
-  zonedMonthRange,
-} from '../common/domain/zoned-calendar';
+  currentLimaFiscalYear,
+  limaFiscalYearRange,
+} from '../common/domain/lima-fiscal-year';
 import {
   sunatDueDate,
   sunatDueDateSource,
   SunatDueDateSource,
 } from './domain/sunat-due-dates';
+import type {
+  TaxCalendarMonthStatus,
+  TaxCalendarMonthStatusBasis,
+} from './domain/tax-calendar-status';
+import { GetExchangeRatesUseCase } from '../exchange-rates/application/use-cases/get-exchange-rates.use-case';
+import {
+  LIMA_TIME_ZONE,
+  zonedDateKey,
+  zonedMonthKey,
+  zonedMonthRange,
+} from '../common/domain/zoned-calendar';
 import {
   FOURTH_CATEGORY_ADVANCE_RATE,
   fourthCategoryFilingThreshold,
   UIT_2026,
 } from './domain/tax-rules.constant';
+import type {
+  TaxHistoryMonth,
+  TaxHistoryPayment,
+  TaxHistoryResult,
+  UpcomingDueDate,
+} from './domain/tax-history.entity';
+
+export type { TaxCalendarMonthStatus, TaxCalendarMonthStatusBasis };
+
+export interface ProjectionInputs {
+  year: number;
+  uitValue: number;
+  grossFourthCategory: number;
+  fourthCategoryWithholdings: number;
+  grossFifthCategory: number;
+  fifthCategoryWithholdings: number;
+  deductibleItems: TaxDeductibleItem[];
+}
+
+/** Default rate table used only when the rates use case is not injected. */
+const FALLBACK_RATES: ExchangeRates = { USD: 1, PEN: 3.75, VES: 60 };
+
+/** D3/D7: the half-open Lima range of one fiscal year. */
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** S2: a fiscal year as the four-digit prefix the month keys are built from. */
 function yearPrefix(fiscalYear: number): string {
   return String(fiscalYear).padStart(4, '0');
-}
-
-/**
- * S2: the half-open Lima range of one fiscal year. SUNAT's fiscal year is a
- * Peruvian calendar year, so the range starts at 00:00 of January 1st in Lima
- * (`YYYY-01-01T05:00Z`) and ends at the same instant of the next year. The
- * caller uses `gte`/`lt`, never an inclusive end.
- */
-function limaFiscalYearRange(fiscalYear: number): {
-  start: Date;
-  endExclusive: Date;
-} {
-  return {
-    start: zonedMonthRange(`${yearPrefix(fiscalYear)}-01`, LIMA_TIME_ZONE)
-      .start,
-    endExclusive: zonedMonthRange(
-      `${yearPrefix(fiscalYear + 1)}-01`,
-      LIMA_TIME_ZONE,
-    ).start,
-  };
 }
 
 /** A monthly tax period: four-digit year and a month from 01 to 12. */
@@ -64,22 +91,6 @@ const MONTHS_IN_FISCAL_YEAR = 12;
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
-
-/**
- * S2/D3: how the calendar labels one month's filing obligation. `DECLARED`
- * means the month has its RHE recorded, `NOT_REQUIRED` means its period has
- * already ended at or below SUNAT's monthly filing minimum, and `PENDING` is
- * every other month (the current and future ones included).
- */
-export type TaxCalendarMonthStatus = 'DECLARED' | 'NOT_REQUIRED' | 'PENDING';
-
-/**
- * S2/D3: the evidence behind `TaxCalendarMonthStatus`, `null` when the month is
- * still `PENDING`. `RHE_RECORDED` outranks `INCOME_BELOW_THRESHOLD`: a filed
- * month is never reported as exempt.
- */
-export type TaxCalendarMonthStatusBasis =
-  'RHE_RECORDED' | 'INCOME_BELOW_THRESHOLD' | null;
 
 /**
  * S2/D3: one month's filing status, in precedence order. A recorded RHE wins
@@ -213,7 +224,11 @@ export interface FiscalSummaryResult {
 
 @Injectable()
 export class TaxService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    private readonly getExchangeRates?: GetExchangeRatesUseCase,
+  ) {}
 
   async updateProfile(userId: string, dto: UpdateTaxProfileDto) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -221,12 +236,36 @@ export class TaxService {
       throw new NotFoundException(`Usuario con ID ${userId} no encontrado.`);
     }
 
+    if (
+      dto.taxPaymentCategoryId !== undefined &&
+      dto.taxPaymentCategoryId !== null
+    ) {
+      const category = await this.prisma.category.findFirst({
+        where: { id: dto.taxPaymentCategoryId, userId },
+      });
+      if (!category) {
+        throw new BadRequestException(
+          'Referenced category does not belong to the user',
+        );
+      }
+      if (category.type !== 'EXPENSE') {
+        throw new BadRequestException(
+          'Referenced category must be an expense category',
+        );
+      }
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
-        taxProfileEnabled: dto.taxProfileEnabled,
+        ...(dto.taxProfileEnabled !== undefined && {
+          taxProfileEnabled: dto.taxProfileEnabled,
+        }),
         ...(dto.taxCountry !== undefined && { taxCountry: dto.taxCountry }),
         ...(dto.taxRuc !== undefined && { taxRuc: dto.taxRuc }),
+        ...(dto.taxPaymentCategoryId !== undefined && {
+          taxPaymentCategoryId: dto.taxPaymentCategoryId,
+        }),
       },
     });
 
@@ -234,6 +273,7 @@ export class TaxService {
       taxProfileEnabled: updated.taxProfileEnabled,
       taxCountry: updated.taxCountry,
       taxRuc: updated.taxRuc,
+      taxPaymentCategoryId: updated.taxPaymentCategoryId ?? null,
     };
   }
 
@@ -246,6 +286,7 @@ export class TaxService {
       taxProfileEnabled: user.taxProfileEnabled,
       taxCountry: user.taxCountry,
       taxRuc: user.taxRuc,
+      taxPaymentCategoryId: user.taxPaymentCategoryId ?? null,
     };
   }
 
@@ -348,173 +389,106 @@ export class TaxService {
     }
 
     // 2. Deducción del 20% legal sobre 4ta Categoría (Máximo 24 UIT)
-    const max24Uit = 24 * uitValue;
-    const raw20PctDeduction = grossFourthCategory * 0.2;
-    const fourthCategoryDeduction20 = Math.min(raw20PctDeduction, max24Uit);
-    const netFourthCategory = Math.max(
-      0,
-      grossFourthCategory - fourthCategoryDeduction20,
-    );
-
-    // 3. Renta de 5ta Categoría (No tiene el 20% de deducción)
-    const netFifthCategory = grossFifthCategory;
-
-    // 4. Renta Neta Total de Trabajo
-    const totalGrossIncome = grossFourthCategory + grossFifthCategory;
-    const totalNetWorkIncome = netFourthCategory + netFifthCategory;
-
-    // 5. Deducciones: 7 UIT Fija + hasta 3 UIT Adicionales
-    const fixedDeduction7Uit = 7 * uitValue;
-    const deductible3UitLimit = 3 * uitValue;
-
-    // Calcular deducciones de 3 UIT
     const deductibleItems = await this.getDeductibleItems(userId, year);
-    const totalDeductible3UitRaw = deductibleItems.reduce(
-      (sum, item) => sum + item.deductibleAmount,
-      0,
-    );
-    const appliedDeductible3Uit = Math.min(
-      totalDeductible3UitRaw,
-      deductible3UitLimit,
-    );
-
-    const totalDeductions = fixedDeduction7Uit + appliedDeductible3Uit;
-
-    // 6. Base Imponible Neta del Impuesto (Renta Neta Imponible)
-    const netTaxableIncome = Math.max(0, totalNetWorkIncome - totalDeductions);
-
-    // 7. Escala Progresiva Acumulativa (SUNAT)
-    const uit5 = 5 * uitValue;
-    const uit20 = 20 * uitValue;
-    const uit35 = 35 * uitValue;
-    const uit45 = 45 * uitValue;
-
-    const brackets = [
-      {
-        bracketNumber: 1,
-        description: 'Hasta 5 UIT',
-        rate: 0.08,
-        uitRange: '0 - 5 UIT',
-        taxableAmount: 0,
-        taxAmount: 0,
-      },
-      {
-        bracketNumber: 2,
-        description: 'Más de 5 hasta 20 UIT',
-        rate: 0.14,
-        uitRange: '5 - 20 UIT',
-        taxableAmount: 0,
-        taxAmount: 0,
-      },
-      {
-        bracketNumber: 3,
-        description: 'Más de 20 hasta 35 UIT',
-        rate: 0.17,
-        uitRange: '20 - 35 UIT',
-        taxableAmount: 0,
-        taxAmount: 0,
-      },
-      {
-        bracketNumber: 4,
-        description: 'Más de 35 hasta 45 UIT',
-        rate: 0.2,
-        uitRange: '35 - 45 UIT',
-        taxableAmount: 0,
-        taxAmount: 0,
-      },
-      {
-        bracketNumber: 5,
-        description: 'Más de 45 UIT',
-        rate: 0.3,
-        uitRange: '> 45 UIT',
-        taxableAmount: 0,
-        taxAmount: 0,
-      },
-    ];
-
-    let remainingTaxable = netTaxableIncome;
-
-    if (remainingTaxable > 0) {
-      const taxable = Math.min(remainingTaxable, uit5);
-      brackets[0].taxableAmount = taxable;
-      brackets[0].taxAmount = Math.round(taxable * 0.08 * 100) / 100;
-      remainingTaxable -= taxable;
-    }
-
-    if (remainingTaxable > 0) {
-      const bracket2Capacity = uit20 - uit5;
-      const taxable = Math.min(remainingTaxable, bracket2Capacity);
-      brackets[1].taxableAmount = taxable;
-      brackets[1].taxAmount = Math.round(taxable * 0.14 * 100) / 100;
-      remainingTaxable -= taxable;
-    }
-
-    if (remainingTaxable > 0) {
-      const bracket3Capacity = uit35 - uit20;
-      const taxable = Math.min(remainingTaxable, bracket3Capacity);
-      brackets[2].taxableAmount = taxable;
-      brackets[2].taxAmount = Math.round(taxable * 0.17 * 100) / 100;
-      remainingTaxable -= taxable;
-    }
-
-    if (remainingTaxable > 0) {
-      const bracket4Capacity = uit45 - uit35;
-      const taxable = Math.min(remainingTaxable, bracket4Capacity);
-      brackets[3].taxableAmount = taxable;
-      brackets[3].taxAmount = Math.round(taxable * 0.2 * 100) / 100;
-      remainingTaxable -= taxable;
-    }
-
-    if (remainingTaxable > 0) {
-      const taxable = remainingTaxable;
-      brackets[4].taxableAmount = taxable;
-      brackets[4].taxAmount = Math.round(taxable * 0.3 * 100) / 100;
-      remainingTaxable = 0;
-    }
-
-    const totalCalculatedTax = brackets.reduce(
-      (sum, b) => sum + b.taxAmount,
-      0,
-    );
-    const totalWithholdings =
-      fourthCategoryWithholdings + fifthCategoryWithholdings;
-    const estimatedTaxDue =
-      Math.round((totalCalculatedTax - totalWithholdings) * 100) / 100;
-
-    let status: 'PAYMENT_DUE' | 'REFUND_DUE' | 'ZERO' = 'ZERO';
-    if (estimatedTaxDue > 0.01) {
-      status = 'PAYMENT_DUE';
-    } else if (estimatedTaxDue < -0.01) {
-      status = 'REFUND_DUE';
-    }
-
-    return {
+    const realFigures = computeProjectionFigures({
       year,
       uitValue,
-      currency: 'PEN',
-      grossFourthCategory: Math.round(grossFourthCategory * 100) / 100,
-      fourthCategoryDeduction20:
-        Math.round(fourthCategoryDeduction20 * 100) / 100,
-      netFourthCategory: Math.round(netFourthCategory * 100) / 100,
-      grossFifthCategory: Math.round(grossFifthCategory * 100) / 100,
-      netFifthCategory: Math.round(netFifthCategory * 100) / 100,
-      totalGrossIncome: Math.round(totalGrossIncome * 100) / 100,
-      totalNetWorkIncome: Math.round(totalNetWorkIncome * 100) / 100,
-      fixedDeduction7Uit,
-      deductible3UitLimit,
-      appliedDeductible3Uit: Math.round(appliedDeductible3Uit * 100) / 100,
-      totalDeductions: Math.round(totalDeductions * 100) / 100,
-      netTaxableIncome: Math.round(netTaxableIncome * 100) / 100,
-      brackets,
-      totalCalculatedTax: Math.round(totalCalculatedTax * 100) / 100,
-      fourthCategoryWithholdings:
-        Math.round(fourthCategoryWithholdings * 100) / 100,
-      fifthCategoryWithholdings:
-        Math.round(fifthCategoryWithholdings * 100) / 100,
-      totalWithholdings: Math.round(totalWithholdings * 100) / 100,
-      estimatedTaxDue,
-      status,
-    };
+      grossFourthCategory,
+      fourthCategoryWithholdings,
+      grossFifthCategory,
+      fifthCategoryWithholdings,
+      deductibleItems,
+    });
+
+    let yearEndForecast: YearEndForecast | null = null;
+    const now = new Date();
+    const todayKey = zonedDateKey(now, LIMA_TIME_ZONE);
+    const currentYear = Number(todayKey.slice(0, 4));
+    if (year === currentYear) {
+      const incomes = await this.prisma.recurringIncome.findMany({
+        where: {
+          userId,
+          isActive: true,
+          taxCategory: {
+            in: ['FOURTH_CATEGORY_INCOME', 'FIFTH_CATEGORY_INCOME'],
+          },
+        },
+        select: {
+          amount: true,
+          currency: true,
+          frequency: true,
+          customIntervalDays: true,
+          nextDueDate: true,
+          taxCategory: true,
+          isActive: true,
+        },
+      });
+      const forecastIncomes: ForecastRecurringIncome[] = incomes.map(
+        (income) => ({
+          amount: income.amount,
+          currency: income.currency,
+          frequency: income.frequency,
+          customIntervalDays: income.customIntervalDays,
+          nextDueDate: income.nextDueDate,
+          taxCategory:
+            income.taxCategory === 'FIFTH_CATEGORY_INCOME'
+              ? 'FIFTH_CATEGORY_INCOME'
+              : 'FOURTH_CATEGORY_INCOME',
+          isActive: income.isActive,
+        }),
+      );
+      const rates = await this.getForecastRates();
+      const fromDate = nextDayKey(todayKey);
+      const toDate = `${year}-12-31`;
+      const expected = summarizeExpectedReceipts(
+        forecastIncomes,
+        fromDate,
+        toDate,
+        rates,
+      );
+      const combined = computeProjectionFigures({
+        year,
+        uitValue,
+        grossFourthCategory:
+          grossFourthCategory + expected.expectedFourthCategory,
+        fourthCategoryWithholdings:
+          fourthCategoryWithholdings +
+          expected.expectedFourthCategoryWithholdings,
+        grossFifthCategory: grossFifthCategory + expected.expectedFifthCategory,
+        fifthCategoryWithholdings,
+        deductibleItems,
+      });
+      yearEndForecast = {
+        asOf: todayKey,
+        fromDate,
+        toDate,
+        expectedFourthCategory: expected.expectedFourthCategory,
+        expectedFifthCategory: expected.expectedFifthCategory,
+        expectedFourthCategoryWithholdings:
+          expected.expectedFourthCategoryWithholdings,
+        projected: {
+          grossFourthCategory: combined.grossFourthCategory,
+          grossFifthCategory: combined.grossFifthCategory,
+          fourthCategoryWithholdings: combined.fourthCategoryWithholdings,
+          fifthCategoryWithholdings: combined.fifthCategoryWithholdings,
+          totalWithholdings: combined.totalWithholdings,
+          netTaxableIncome: combined.netTaxableIncome,
+          totalCalculatedTax: combined.totalCalculatedTax,
+          estimatedTaxDue: combined.estimatedTaxDue,
+          status: combined.status,
+        },
+      };
+    }
+
+    return { ...realFigures, yearEndForecast };
+  }
+
+  private async getForecastRates(): Promise<ExchangeRates> {
+    if (!this.getExchangeRates) {
+      return FALLBACK_RATES;
+    }
+    const response = await this.getExchangeRates.execute();
+    return response.rates;
   }
 
   async getMonthlyChecklist(
@@ -805,6 +779,202 @@ export class TaxService {
       initialTaxCredit,
       remainingTaxCredit: months[months.length - 1].remainingTaxCredit,
       months,
+    };
+  }
+
+  /**
+   * D7: one year-scoped SUNAT history. The obligation math is the unchanged
+   * `getTaxCalendar`; this method only adds the month RHE/withholding counts
+   * and the payment set of the profile's payment category subtree.
+   */
+  async getTaxHistory(
+    userId: string,
+    fiscalYear: number,
+  ): Promise<TaxHistoryResult> {
+    const calendar = await this.getTaxCalendar(userId, fiscalYear);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { taxPaymentCategoryId: true },
+    });
+    const paymentCategoryId = user?.taxPaymentCategoryId ?? null;
+
+    const now = new Date();
+    const todayKey = zonedDateKey(now, LIMA_TIME_ZONE);
+    const currentYear = Number(todayKey.slice(0, 4));
+
+    const { start, endExclusive } = limaFiscalYearRange(fiscalYear);
+    const fourthRows = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        type: 'INCOME',
+        taxCategory: 'FOURTH_CATEGORY_INCOME',
+        date: { gte: start, lt: endExclusive },
+      },
+      select: {
+        amount: true,
+        exchangeRate: true,
+        date: true,
+        taxDocumentType: true,
+        taxWithholdingAmount: true,
+        account: { select: { currency: true } },
+      },
+    });
+
+    const paymentsByMonth: TaxHistoryPayment[][] = Array.from(
+      { length: MONTHS_IN_FISCAL_YEAR },
+      () => [],
+    );
+    const annualPayments: TaxHistoryPayment[] = [];
+
+    if (paymentCategoryId) {
+      const categories = await this.prisma.category.findMany({
+        where: { userId },
+        select: { id: true, parentId: true },
+      });
+      const subtreeIds = collectCategorySubtreeIds(
+        paymentCategoryId,
+        categories,
+      );
+      const paymentRows = await this.prisma.transaction.findMany({
+        where: {
+          userId,
+          type: 'EXPENSE',
+          categoryId: { in: subtreeIds },
+        },
+        select: {
+          id: true,
+          date: true,
+          amount: true,
+          exchangeRate: true,
+          note: true,
+          taxPaymentConcept: true,
+          taxPaymentPeriod: true,
+          account: { select: { currency: true } },
+        },
+      });
+      const yearString = yearPrefix(fiscalYear);
+
+      for (const row of paymentRows) {
+        const concept = (row.taxPaymentConcept ??
+          null) as TaxPaymentConcept | null;
+        const period = row.taxPaymentPeriod ?? null;
+        const base: TaxHistoryPayment = {
+          id: row.id,
+          date: row.date.toISOString(),
+          amountPen: round2(penOrRawAmount(row)),
+          note: row.note ?? null,
+          concept,
+          period,
+          assignedBy: 'PERIOD',
+        };
+        const monthlyMatch = period
+          ? MONTHLY_PERIOD_PATTERN.exec(period)
+          : null;
+        const isAnnualPeriod = period !== null && /^\d{4}$/.test(period);
+
+        if (concept === 'ANNUAL_REGULARIZATION') {
+          if (period === yearString) {
+            annualPayments.push(base);
+          }
+          continue;
+        }
+        if (monthlyMatch) {
+          if (period !== null && period.slice(0, 4) === yearString) {
+            const monthIndex = Number(monthlyMatch[1]) - 1;
+            paymentsByMonth[monthIndex].push(base);
+          }
+          continue;
+        }
+        if (isAnnualPeriod) {
+          if (period === yearString) {
+            annualPayments.push(base);
+          }
+          continue;
+        }
+        const monthKey = zonedMonthKey(row.date, LIMA_TIME_ZONE);
+        if (monthKey.slice(0, 4) === yearString) {
+          const monthIndex = Number(monthKey.slice(5, 7)) - 1;
+          paymentsByMonth[monthIndex].push({ ...base, assignedBy: 'DATE' });
+        }
+      }
+    }
+
+    const comparePayments = (
+      left: TaxHistoryPayment,
+      right: TaxHistoryPayment,
+    ): number => {
+      const delta = Date.parse(left.date) - Date.parse(right.date);
+      if (delta !== 0) {
+        return delta;
+      }
+      return left.id.localeCompare(right.id);
+    };
+
+    const months: TaxHistoryMonth[] = calendar.months.map(
+      (calendarMonth, index) => {
+        const monthRows = fourthRows.filter(
+          (row) =>
+            zonedMonthKey(row.date, LIMA_TIME_ZONE) === calendarMonth.period,
+        );
+        const payments = paymentsByMonth[index].sort(comparePayments);
+        return {
+          period: calendarMonth.period,
+          fourthCategoryIncome: calendarMonth.fourthCategoryIncome,
+          rheCount: monthRows.filter(isRheRow).length,
+          withholdings: round2(
+            monthRows.reduce(
+              (sum, row) => sum + (row.taxWithholdingAmount || 0),
+              0,
+            ),
+          ),
+          status: calendarMonth.status,
+          statusBasis: calendarMonth.statusBasis,
+          dueDate: calendarMonth.dueDate,
+          dueDateSource: calendarMonth.dueDateSource,
+          dueDatePassed: calendarMonth.dueDatePassed,
+          advanceTax: calendarMonth.advanceTax,
+          cashPaymentDue: calendarMonth.cashPaymentDue,
+          payments,
+          paymentsTotal: round2(
+            payments.reduce((sum, payment) => sum + payment.amountPen, 0),
+          ),
+        };
+      },
+    );
+    annualPayments.sort(comparePayments);
+
+    const upcomingCalendar =
+      calendar.fiscalYear === currentYear
+        ? calendar
+        : await this.getTaxCalendar(userId, currentYear);
+    const todayMs = Date.parse(`${todayKey}T00:00:00.000Z`);
+    const upcomingDueDates: UpcomingDueDate[] = upcomingCalendar.months
+      .filter((month) => month.dueDate >= todayKey)
+      .map((month) => ({
+        period: month.period,
+        dueDate: month.dueDate,
+        dueDateSource: month.dueDateSource,
+        status: month.status,
+        statusBasis: month.statusBasis,
+        daysUntil: Math.round(
+          (Date.parse(`${month.dueDate}T00:00:00.000Z`) - todayMs) / DAY_MS,
+        ),
+      }))
+      .sort((left, right) =>
+        left.dueDate === right.dueDate
+          ? left.period.localeCompare(right.period)
+          : left.dueDate.localeCompare(right.dueDate),
+      )
+      .slice(0, MONTHS_IN_FISCAL_YEAR);
+
+    return {
+      fiscalYear: calendar.fiscalYear,
+      rucLastDigit: calendar.rucLastDigit,
+      dueDateSource: calendar.dueDateSource,
+      paymentCategoryId,
+      months,
+      annualPayments,
+      upcomingDueDates,
     };
   }
 

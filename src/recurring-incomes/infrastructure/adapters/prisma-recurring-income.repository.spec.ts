@@ -116,22 +116,18 @@ describe('PrismaRecurringIncomeRepository', () => {
       },
       transaction: { delete: vi.fn() },
       account: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({
-            id: 'acc-pen',
-            userId: 'user-1',
-            currency: 'PEN',
-          }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'acc-pen',
+          userId: 'user-1',
+          currency: 'PEN',
+        }),
       },
       category: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({
-            id: 'cat-income',
-            userId: 'user-1',
-            type: 'INCOME',
-          }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'cat-income',
+          userId: 'user-1',
+          type: 'INCOME',
+        }),
       },
       $transaction: vi.fn(async (fn) => fn(interactiveTx)),
     };
@@ -164,6 +160,7 @@ describe('PrismaRecurringIncomeRepository', () => {
           customIntervalDays: null,
           nextDueDate: new Date('2026-12-15T00:00:00.000Z'),
           isActive: true,
+          taxCategory: 'NONE',
         },
       });
       expect(result.toJSON().userId).toBe('user-1');
@@ -314,6 +311,10 @@ describe('PrismaRecurringIncomeRepository', () => {
           date: receiptDate,
           note: 'Cobro recurrente: Sueldo',
           recurringIncomeId: 'ri-1',
+          taxCategory: 'NONE',
+          taxWithholdingAmount: 0,
+          taxDocumentType: 'NONE',
+          taxDocumentNumber: null,
         },
       });
       expect(interactiveTx.account.update).toHaveBeenCalledWith({

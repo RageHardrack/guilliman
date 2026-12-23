@@ -55,7 +55,7 @@ describe('AdminService', () => {
       await expect(
         service.createUser({
           email: 'existing@lascar.dev',
-          password: 'password123',
+          password: 'newPassword123',
         }),
       ).rejects.toThrow(ConflictException);
     });
@@ -71,7 +71,7 @@ describe('AdminService', () => {
 
       const result = await service.createUser({
         email: 'new@lascar.dev',
-        password: 'password123',
+        password: 'newPassword123',
         name: 'New Admin',
         role: Role.ADMIN,
       });
@@ -136,7 +136,7 @@ describe('AdminService', () => {
       vi.mocked(prisma.user.findUnique).mockResolvedValueOnce(null);
 
       await expect(
-        service.resetPassword('nonexistent', { password: 'newpass' }),
+        service.resetPassword('nonexistent', { password: 'newPassword123' }),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -172,6 +172,17 @@ describe('AdminService', () => {
     it('should delete user successfully', async () => {
       vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
         id: 'user-2',
+        _count: {
+          accounts: 0,
+          transactions: 0,
+          budgets: 0,
+          loans: 0,
+          savingsGoals: 0,
+          subscriptions: 0,
+          recurringIncomes: 0,
+          categories: 0,
+          transactionTemplates: 0,
+        },
       } as any);
       vi.mocked(prisma.user.delete).mockResolvedValueOnce({
         id: 'user-2',

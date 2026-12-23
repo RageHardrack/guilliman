@@ -11,7 +11,11 @@ export class CreateLeonUserDto {
   @IsString()
   email!: string;
 
-  @ApiProperty({ example: 'password123', description: 'Leon user password' })
+  @ApiProperty({
+    example: 'password123',
+    description:
+      'Leon user password (at least 12 characters, at most 72 UTF-8 bytes)',
+  })
   @IsString()
   password!: string;
 
@@ -56,7 +60,8 @@ export class UpdateLeonUserDto {
 export class ResetLeonPasswordDto {
   @ApiProperty({
     example: 'newPassword123!',
-    description: 'New password to set for the user',
+    description:
+      'New password to set for the user (at least 12 characters, at most 72 UTF-8 bytes)',
   })
   @IsString()
   newPassword!: string;

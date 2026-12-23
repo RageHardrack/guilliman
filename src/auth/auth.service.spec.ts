@@ -37,7 +37,7 @@ describe('AuthService', () => {
       await expect(
         service.register({
           email: 'test@example.com',
-          password: 'password123',
+          password: 'newPassword123',
         }),
       ).rejects.toThrow(ConflictException);
     });
@@ -58,7 +58,7 @@ describe('AuthService', () => {
 
       const result = await service.register({
         email: 'test@example.com',
-        password: 'password123',
+        password: 'newPassword123',
         name: 'Test User',
       });
 

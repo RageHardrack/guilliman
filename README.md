@@ -385,6 +385,17 @@ A limited request answers `429` with a `Retry-After` header in seconds and the b
 
 The limiter state is **in memory**: it fits the single Guilliman container, and every counter and lockout resets on restart. The client IP is resolved by Fastify with `trustProxy` restricted to `['loopback', 'uniquelocal']` (`src/common/http/fastify-adapter.ts`), so `X-Forwarded-For` is honoured only from nginx-proxy or another private/Docker-network peer and an internet client cannot spoof its address.
 
+### Authentication hardening: generic login failures and password policy
+
+Login responses and password handling are shared across Tique and Leon (`src/common/password/`):
+
+- **One generic 401 on login.** `POST /api/v1/auth/login` answers `401` with `{"statusCode":401,"message":"Credenciales inválidas.","error":"Unauthorized"}` for an unknown email, a wrong password and an inactive account alike; `POST /api/v1/leon/auth/login` answers the same body with `Invalid credentials`. The bcrypt comparison always runs: when the email does not exist it compares against a fixed dummy cost-12 hash built once per process, so timing does not reveal whether an account exists.
+- **Register conflict.** `POST /api/v1/auth/register` (JWT + `ADMIN`) answers `409` with `{"statusCode":409,"message":"No se pudo completar el registro.","error":"Conflict"}` when the email is taken, without confirming which email is registered.
+- **Password policy.** Every place that sets a password enforces a minimum of 12 characters and a maximum of 72 UTF-8 bytes (the bcrypt input limit): `POST /auth/register`, `POST /admin/users`, `PATCH /admin/users/:id/password`, `POST /leon/admin/users`, `PATCH /leon/admin/users/:id/password` and `scripts/create-user.ts`. Rejected input answers `400` with `{"statusCode":400,"message":"La contraseña debe tener al menos 12 caracteres."|"La contraseña no puede superar los 72 bytes UTF-8.","error":"Bad Request"}` on Tique-facing routes and `Password must be at least 12 characters long.` / `Password must not exceed 72 UTF-8 bytes.` on Leon routes, and changes nothing. The policy applies when a password is set, never on login: an existing user with a shorter password can still sign in.
+- **bcrypt cost 12 and rehash on login.** Every new hash uses bcrypt cost 12. On a successful login, if the stored hash has a lower cost it is recomputed with cost 12 and saved without bumping `tokenVersion`; a failed save is logged and the login still succeeds.
+- **Exchange-rate sync is ADMIN-only.** `POST /api/v1/exchange-rates/sync` requires `JwtAuthGuard` + `RolesGuard` with `@Roles(Role.ADMIN)`: a USER token answers `403`, no token `401`. The `GET` rate routes stay public.
+- **Hard delete refuses users with financial rows.** `DELETE /api/v1/admin/users/:id` answers `409` with `{"statusCode":409,"message":"No se puede eliminar el usuario porque tiene datos financieros asociados. Desactívalo para retirar el acceso.","error":"Conflict"}` when the user owns accounts, transactions, budgets, loans, savings goals, subscriptions, recurring incomes, categories or transaction templates, and deletes nothing. Deactivation (`PATCH` with `{"isActive": false}`) remains the way to remove access; deleting a user with no financial rows still works.
+
 ### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
 
 Each user keeps their own IANA time zone in `User.timezone` (`America/Lima`, `America/Caracas`, …), so finance days and months can follow the user instead of the server. The column is nullable with no default: `null` means "not set yet" and keeps the previous UTC behavior. Applied with versioned Prisma migrations via `scripts/migrate-startup.ts`; `0_init` is auto-baselined on the first deploy of an existing database. Use `bun run prisma:migrate:dev` for new migrations and `bun run prisma:migrate:deploy` to apply them; migration commands prefer `MIGRATION_DATABASE_URL` over `DATABASE_URL`. The zone is read from PostgreSQL on every request, never from the JWT, so a 7-day token can never carry a stale zone.
@@ -591,12 +602,18 @@ bun run prisma:migrate:deploy
 
 ### 4. Create or Update Family Users / Administrators (CLI)
 
-```bash
-bun run create:user <email> <password> [nombre]
+The password is **never an argument** (it would land in shell history, `ps` and CI logs). The script reads it from stdin: a hidden prompt when stdin is a terminal, or the first line of a pipe. An existing user is only updated with the explicit `--update` flag; running it again without `--update` exits non-zero and changes nothing. The same password policy (12 characters minimum, 72 UTF-8 bytes maximum) applies.
 
-# Example:
-bun run create:user daniel@lascar.pe miClaveSegura123 "Daniel Colmenares"
+```bash
+# Create a user from a hidden prompt (TTY):
+bun run create:user daniel@lascar.pe --name "Daniel Colmenares" --role ADMIN
+
+# Create or update from a pipe (`--update` required for an existing email):
+printf '%s\n' "$CLAVE" | bun run create:user daniel@lascar.pe --name "Daniel Colmenares" --role ADMIN
+printf '%s\n' "$CLAVE" | bun run create:user daniel@lascar.pe --update
 ```
+
+Flags: `--name <nombre>` (default `Usuario` on create, kept on update), `--role ADMIN|USER` (default `USER` on create, kept on update) and `--update` (required to change the password of an existing user).
 
 ### 5. Historical Rate Migration for VES Transactions (CLI)
 

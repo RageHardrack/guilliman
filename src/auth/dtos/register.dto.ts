@@ -12,7 +12,8 @@ export class RegisterDto {
 
   @ApiProperty({
     example: 'SecurePassword123!',
-    description: 'Contraseña del usuario',
+    description:
+      'Contraseña del usuario (mínimo 12 caracteres, máximo 72 bytes UTF-8)',
   })
   @IsString()
   password: string;

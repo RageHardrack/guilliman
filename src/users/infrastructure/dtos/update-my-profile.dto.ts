@@ -1,10 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+import { Allow } from 'class-validator';
+
 /**
- * Body of `PATCH /users/me` (S1, S3). The app registers no global
- * ValidationPipe, so `timezone` and the "no other field" rule are enforced by
- * `UsersService`. The owner always comes from the JWT, which is why a `userId`
- * in the body is refused instead of ignored.
+ * Body of `PATCH /users/me` (S1, S3). The route intentionally bypasses the
+ * global ValidationPipe (`@Body() body: unknown`) because `UsersService`
+ * already enforces the stricter single-field contract with its Spanish
+ * messages. `@Allow()` keeps `timezone` whitelisted if the DTO is ever bound.
  */
 export class UpdateMyProfileDto {
   @ApiProperty({
@@ -14,5 +16,6 @@ export class UpdateMyProfileDto {
     type: String,
     nullable: true,
   })
+  @Allow()
   timezone: unknown;
 }

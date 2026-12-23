@@ -1,5 +1,6 @@
 import { Body, Controller, Patch, UseGuards } from '@nestjs/common';
 import {
+  ApiBody,
   ApiBearerAuth,
   ApiOperation,
   ApiResponse,
@@ -43,10 +44,13 @@ export class UsersController {
       'Zona horaria inválida, ausente, o un campo distinto de `timezone`',
   })
   @ApiResponse({ status: 401, description: 'No autorizado' })
+  @ApiBody({ type: UpdateMyProfileDto })
   async updateMe(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: UpdateMyProfileDto,
+    @Body() body: unknown,
   ) {
-    return this.usersService.updateMyTimezone(user.userId, dto);
+    // No DTO typing on purpose: UsersService owns the single-field contract
+    // and its exact Spanish messages, so the global ValidationPipe skips it.
+    return this.usersService.updateMyTimezone(user.userId, body);
   }
 }

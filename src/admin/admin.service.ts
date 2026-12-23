@@ -114,6 +114,9 @@ export class AdminService {
       );
     }
 
+    const roleChanged = dto.role !== undefined && dto.role !== user.role;
+    const deactivated = dto.isActive === false && user.isActive === true;
+
     return this.prisma.user.update({
       where: { id: userId },
       data: {
@@ -127,6 +130,9 @@ export class AdminService {
         taxCountry:
           dto.taxCountry !== undefined ? dto.taxCountry : user.taxCountry,
         taxRuc: dto.taxRuc !== undefined ? dto.taxRuc : user.taxRuc,
+        ...(roleChanged || deactivated
+          ? { tokenVersion: { increment: 1 } }
+          : {}),
       },
       select: {
         id: true,
@@ -167,6 +173,7 @@ export class AdminService {
       where: { id: userId },
       data: {
         password: hashedPassword,
+        tokenVersion: { increment: 1 },
       },
     });
 

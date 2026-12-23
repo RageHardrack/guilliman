@@ -17,6 +17,7 @@ import {
 
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CreateBudgetDto } from '../dtos/create-budget.dto';
+import { UpdateBudgetDto } from '../dtos/update-budget.dto';
 import { CurrentUser } from '../../../auth/current-user.decorator';
 import { BudgetRepositoryPort } from '../../application/ports/budget.repository.port';
 
@@ -84,12 +85,7 @@ export class BudgetsController {
   async update(
     @Param('id') id: string,
     @CurrentUser() user: { userId: string },
-    @Body()
-    dto: {
-      amount?: number;
-      currency?: string;
-      period?: string;
-    },
+    @Body() dto: UpdateBudgetDto,
   ) {
     const budget = await this.budgetRepository.update(id, user.userId, {
       amount: dto.amount,

@@ -1,5 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
+import { IsOptional, IsString } from 'class-validator';
+
 import { Platform } from '../../domain/platform';
 import { StreamConnection } from '../../domain/stream-connection';
 import { StreamConnectionState } from '../../domain/stream-connection';
@@ -38,20 +40,36 @@ export class OAuthCallbackQueryDto {
   @ApiPropertyOptional({
     description: 'Código de autorización de la plataforma',
   })
+  @IsOptional()
+  @IsString()
   code?: string;
 
   @ApiPropertyOptional({
     description: 'State emitido por el endpoint authorize',
   })
+  @IsOptional()
+  @IsString()
   state?: string;
 
   @ApiPropertyOptional({
     description: 'Error de la plataforma, si el usuario rechazó',
   })
+  @IsOptional()
+  @IsString()
   error?: string;
 
   @ApiPropertyOptional({
     description: 'Descripción del error de la plataforma',
   })
+  @IsOptional()
+  @IsString()
   error_description?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'URI con más información del error OAuth, si la plataforma la envía',
+  })
+  @IsOptional()
+  @IsString()
+  error_uri?: string;
 }

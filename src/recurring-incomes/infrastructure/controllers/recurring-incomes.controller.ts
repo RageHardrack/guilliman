@@ -23,25 +23,9 @@ import { ReceiveDto } from '../dtos/receive.dto';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CurrentUser } from '../../../auth/current-user.decorator';
 import { CreateRecurringIncomeDto } from '../dtos/create-recurring-income.dto';
+import { UpdateRecurringIncomeDto } from '../dtos/update-recurring-income.dto';
+import { RecurringIncomeTaxCategory } from '../../domain/recurring-income.entity';
 import { RecurringIncomeRepositoryPort } from '../../application/ports/recurring-income.repository.port';
-import {
-  RecurrenceFrequency,
-  RecurringIncomeTaxCategory,
-} from '../../domain/recurring-income.entity';
-
-interface UpdateRecurringIncomeBody {
-  accountId?: string;
-  categoryId?: string | null;
-  name?: string;
-  amount?: number;
-  isEstimated?: boolean;
-  currency?: string;
-  frequency?: RecurrenceFrequency;
-  customIntervalDays?: number | null;
-  nextDueDate?: string;
-  isActive?: boolean;
-  taxCategory?: string;
-}
 
 @ApiTags('Recurring Incomes')
 @ApiBearerAuth()
@@ -139,7 +123,7 @@ export class RecurringIncomesController {
     @Param('id') id: string,
     @CurrentUser() user: { userId: string },
     @Body()
-    dto: UpdateRecurringIncomeBody,
+    dto: UpdateRecurringIncomeDto,
   ) {
     const { taxCategory: rawTaxCategory, ...rest } = dto;
     const income = await this.recurringIncomeRepository.update(

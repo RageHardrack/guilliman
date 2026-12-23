@@ -13,6 +13,7 @@ import { registerBodyParsers } from '../../body-parsers';
 import { McpToken } from '../tokens/domain/mcp-token.entity';
 import { MCP_READ_ONLY_TOOL_NAMES } from '../mcp-server.factory';
 import { hashMcpAccessToken } from '../tokens/domain/mcp-access-token';
+import { configureValidation } from '../../common/validation/configure-validation';
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
 import { MCP_TOKEN_STORE_PORT } from '../tokens/application/ports/mcp-token.repository.port';
 import {
@@ -183,6 +184,7 @@ async function bootHarness(productionParsers: boolean): Promise<Harness> {
     .compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(adapter);
+  configureValidation(app);
   app.setGlobalPrefix(GLOBAL_PREFIX);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

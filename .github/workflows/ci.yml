@@ -11,6 +11,21 @@ jobs:
     name: Test & Build Guilliman
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: guilliman_ci
+          POSTGRES_PASSWORD: guilliman_ci
+          POSTGRES_DB: guilliman_shadow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U guilliman_ci -d guilliman_shadow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -31,6 +46,15 @@ jobs:
 
       - name: Generate Prisma Client
         run: bun x prisma generate
+
+      - name: Check migrations for destructive SQL
+        run: bun run scripts/check-migration-sql.ts
+
+      - name: Check schema matches migrations
+        env:
+          MIGRATION_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow
+          SHADOW_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow
+        run: bun x prisma migrate diff --from-migrations ./prisma/migrations --to-schema ./prisma/schema.prisma --exit-code
 
       - name: Lint code
         run: bun run lint

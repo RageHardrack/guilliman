@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Security
+
+- **database**: Versioned Prisma migrations replace the startup `prisma db push` (DB-1, S12, Phase 1 item T1). `prisma/migrations/0_init/migration.sql` captures the current schema and `start:prod` now runs `scripts/migrate-startup.ts` before the application: when the database already has the application tables but no `_prisma_migrations` history (production today), the first deploy automatically marks `0_init` as applied before `prisma migrate deploy`; an empty database only runs `migrate deploy`. Any bootstrap or migration failure exits non-zero so the container does not start, and `db push` is never run. Migration commands prefer `MIGRATION_DATABASE_URL` over `DATABASE_URL`, and `prisma.config.ts` no longer carries the hard-coded fallback credentials URL: a missing URL fails with a message naming both variables, while `prisma generate`/`validate` still work without a URL. CI now fails when `schema.prisma` differs from what the migrations produce (using a `postgres:17-alpine` shadow database) or when a migration contains destructive SQL (`DROP TABLE`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, `TRUNCATE`, `DELETE FROM`) unless that migration directory has an `ALLOW_DATA_LOSS` marker. `prisma:push` is removed in favor of `prisma:migrate:dev` and `prisma:migrate:deploy`.
+
 ## [0.15.0] - 2026-12-23
 
 ### Security

@@ -15,6 +15,7 @@ import { OverlayFeedTokenGuard } from '../guards/overlay-feed-token.guard';
 import { StreamFeedBufferService } from '../services/stream-feed-buffer.service';
 import { configureValidation } from '../../../common/validation/configure-validation';
 import { StreamEventPublisher } from '../../application/ports/stream-event-publisher.port';
+import { configureSecurityHeaders } from '../../../common/security/configure-security-headers';
 import { OverlayFeedTokenService } from '../../application/services/overlay-feed-token.service';
 import { GetStreamingStatusUseCase } from '../../application/use-cases/get-streaming-status.use-case';
 
@@ -104,6 +105,7 @@ const buildApp = async (
     // A hijacked SSE response keeps its socket open; force-close it on teardown.
     new FastifyAdapter({ forceCloseConnections: true }),
   );
+  configureSecurityHeaders(app, {});
   configureValidation(app);
   app.setGlobalPrefix('api/v1');
   // The production app enables a permissive global CORS; the feed's allow-list
@@ -250,6 +252,8 @@ describe('StreamFeedController over real HTTP (AC 1.1, 1.2, 1.14)', () => {
     expect(headers['access-control-allow-origin']).toBe(
       'https://overlay.dragon-azul.dev',
     );
+    expect(headers['x-content-type-options']).toBe('nosniff');
+    expect(headers['content-security-policy']).toContain("default-src 'none'");
 
     const text = await reader.waitFor((body) => body.includes('event: status'));
     expect(text.startsWith('retry: 3000\n\n')).toBe(true);
@@ -283,16 +287,23 @@ describe('StreamFeedController over real HTTP (AC 1.1, 1.2, 1.14)', () => {
     reader.close();
   });
 
-  it('strips ?token= before anything can log the URL and still authenticates', async () => {
+  it('refuses the query-string token with 401 while the Bearer header still works', async () => {
     const harness = await start();
 
-    const response = await fetch(
+    const queryOnly = await fetch(
       `${harness.baseUrl}?token=${TOKEN}&other=kept`,
-      {},
     );
-    const reader = response.body?.getReader();
-    expect(response.status).toBe(200);
-    await reader?.cancel();
+    expect(queryOnly.status).toBe(401);
+    expect(await queryOnly.json()).toEqual({
+      status: 'error',
+      reason: 'invalid_token',
+    });
+
+    const bearer = await fetch(harness.baseUrl, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(bearer.status).toBe(200);
+    await bearer.body?.cancel();
 
     expect(
       sanitizeFeedUrl(`/api/v1/streaming/feed?token=${TOKEN}&other=1`),

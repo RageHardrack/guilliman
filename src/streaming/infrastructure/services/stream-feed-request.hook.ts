@@ -9,19 +9,14 @@ const FEED_PATH_SUFFIX = '/streaming/feed';
  * The feed's request rules (A1, A2), shared by the guard and the controller so
  * they run before the handler and before any refusal is written:
  *
- * - **A1:** `?token=ovft_…` is stripped from the request URL before anything can
- *   log it (the documented fallback carrier, R11). The guard reads the value
- *   from `request.overlayFeedQueryToken`, so the header stays the default
- *   carrier. A proxy access log still records the original query line, which
- *   R11 accepts.
+ * - **A1:** `?token=ovft_…` is no longer a credential (AUTH-14): only
+ *   `Authorization: Bearer ovft_…` authenticates. Any query token is still
+ *   stripped from the request URL before anything can log it; the guard never
+ *   reads it.
  * - **A2:** the feed's origin allow-list overrides the application's permissive
  *   global CORS, including on a `401`/`429`, so a disallowed origin never gets
  *   an `access-control-allow-origin` echo.
  */
-export interface FeedRequest extends FastifyRequest {
-  overlayFeedQueryToken?: string;
-}
-
 export function isFeedRequestUrl(url: string | undefined): boolean {
   if (url === undefined) {
     return false;
@@ -80,8 +75,8 @@ export function applyFeedCorsAllowList(
   reply.removeHeader('access-control-allow-credentials');
 }
 
-/** Strips `?token=` from a feed request and hands it to the guard. */
-export function takeFeedQueryToken(request: FeedRequest): void {
+/** Strips `?token=` from a feed request; the value is never used as auth. */
+export function stripFeedQueryToken(request: FastifyRequest): void {
   const rawUrl = request.raw?.url;
   if (!isFeedRequestUrl(rawUrl) || rawUrl === undefined) {
     return;
@@ -90,6 +85,5 @@ export function takeFeedQueryToken(request: FeedRequest): void {
   if (sanitized.token === null) {
     return;
   }
-  request.overlayFeedQueryToken = sanitized.token;
   request.raw.url = sanitized.url;
 }

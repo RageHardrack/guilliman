@@ -29,6 +29,7 @@
     "stream:local-demo": "bun run scripts/stream-local-demo.ts"
   },
   "dependencies": {
+    "@fastify/helmet": "^13.2.1",
     "@fastify/static": "^10.1.3",
     "@fastify/swagger": "^9.8.1",
     "@modelcontextprotocol/sdk": "^1.32.3",

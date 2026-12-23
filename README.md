@@ -516,7 +516,11 @@ Create a `.env` file in `guilliman/`:
 ```env
 DATABASE_URL="postgresql://guilliman_user:guilliman_secret@localhost:5434/guilliman_db?schema=public"
 PORT=3000
+JWT_SECRET="<Tique signing secret, 32+ characters; generate with: openssl rand -base64 48>"
+LEON_JWT_SECRET="<Leon signing secret, 32+ characters and different from JWT_SECRET; generate with: openssl rand -base64 48>"
 ```
+
+`JWT_SECRET` and `LEON_JWT_SECRET` are required and fail closed: Guilliman refuses to boot when either is missing, empty, shorter than 32 characters, or when both hold the same value. Tique and Leon each sign and verify HS256 tokens with their own secret, keeping the 7-day expiry.
 
 Sync the Prisma schema with PostgreSQL:
 

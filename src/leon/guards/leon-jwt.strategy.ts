@@ -1,7 +1,11 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+
 import { LeonRole } from '@prisma/client';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+
+import { resolveLeonJwtSecret } from '../../config/jwt-secrets';
 
 export interface LeonJwtPayload {
   sub: string;
@@ -12,11 +16,12 @@ export interface LeonJwtPayload {
 
 @Injectable()
 export class LeonJwtStrategy extends PassportStrategy(Strategy, 'leon-jwt') {
-  constructor() {
+  constructor(configService: ConfigService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env.LEON_JWT_SECRET || process.env.JWT_SECRET || 'leon-dev-secret-key-1355',
+      secretOrKey: resolveLeonJwtSecret(configService),
+      algorithms: ['HS256'],
     });
   }
 

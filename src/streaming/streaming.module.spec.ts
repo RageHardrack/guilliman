@@ -188,17 +188,37 @@ describe('StreamingModule wiring', () => {
  */
 describe('AppModule registration (preserve)', () => {
   it('resolves the streaming providers inside the real AppModule graph', async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(PrismaService)
-      .useValue({})
-      .compile();
+    const previousJwtSecret = process.env.JWT_SECRET;
+    const previousLeonJwtSecret = process.env.LEON_JWT_SECRET;
+    process.env.JWT_SECRET = 'a'.repeat(32);
+    process.env.LEON_JWT_SECRET = 'b'.repeat(32);
 
-    expect(moduleRef.get(StreamEventDedupeStore)).toBeInstanceOf(
-      InMemoryDedupeStore,
-    );
-    expect(moduleRef.get(StreamProviderRepository)).toBeInstanceOf(
-      PrismaStreamProviderRepository,
-    );
+    try {
+      const moduleRef = await Test.createTestingModule({
+        imports: [AppModule],
+      })
+        .overrideProvider(PrismaService)
+        .useValue({})
+        .compile();
+
+      expect(moduleRef.get(StreamEventDedupeStore)).toBeInstanceOf(
+        InMemoryDedupeStore,
+      );
+      expect(moduleRef.get(StreamProviderRepository)).toBeInstanceOf(
+        PrismaStreamProviderRepository,
+      );
+    } finally {
+      if (previousJwtSecret === undefined) {
+        delete process.env.JWT_SECRET;
+      } else {
+        process.env.JWT_SECRET = previousJwtSecret;
+      }
+      if (previousLeonJwtSecret === undefined) {
+        delete process.env.LEON_JWT_SECRET;
+      } else {
+        process.env.LEON_JWT_SECRET = previousLeonJwtSecret;
+      }
+    }
   });
 
   it('adds no boot side effect: no lifecycle hook and no cron', () => {

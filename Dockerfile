@@ -18,5 +18,13 @@ COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/dist ./dist
 
+RUN addgroup -g 10001 -S app && \
+    adduser -u 10001 -S -G app -h /home/app -s /sbin/nologin app && \
+    mkdir -p /home/app && \
+    chown app:app /home/app
+
+ENV HOME=/home/app TMPDIR=/tmp
+USER 10001:10001
+
 EXPOSE 3000
 CMD ["bun", "run", "start:prod"]

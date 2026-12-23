@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main, dev ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test & Build Guilliman
@@ -16,7 +19,7 @@ jobs:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: guilliman_ci
-          POSTGRES_PASSWORD: guilliman_ci
+          POSTGRES_PASSWORD: guilliman_ci # ggignore
           POSTGRES_DB: guilliman_shadow
         ports:
           - 5432:5432
@@ -28,21 +31,24 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js (Active LTS)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
 
       - name: Setup Bun (v1.4)
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Audit dependencies for critical vulnerabilities
+        run: bun audit --audit-level=critical
 
       - name: Generate Prisma Client
         run: bun x prisma generate
@@ -52,8 +58,8 @@ jobs:
 
       - name: Check schema matches migrations
         env:
-          MIGRATION_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow
-          SHADOW_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow
+          MIGRATION_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow # ggignore
+          SHADOW_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow # ggignore
         run: bun x prisma migrate diff --from-migrations ./prisma/migrations --to-schema ./prisma/schema.prisma --exit-code
 
       - name: Lint code
@@ -64,3 +70,47 @@ jobs:
 
       - name: Build application
         run: bun run build
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks CLI (pinned release, checksum verified)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256_LINUX_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          TARBALL="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${TARBALL}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${TARBALL}"
+          echo "${GITLEAKS_SHA256_LINUX_X64}  ${RUNNER_TEMP}/${TARBALL}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf "${RUNNER_TEMP}/${TARBALL}" -C "${RUNNER_TEMP}/bin" gitleaks
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+          "${RUNNER_TEMP}/bin/gitleaks" version
+
+      - name: Scan the PR or push commit range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            RANGE="origin/${BASE_REF}..HEAD"
+          elif [ -n "${PUSH_BEFORE}" ] \
+            && [ "${PUSH_BEFORE}" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            RANGE="${PUSH_BEFORE}..${PUSH_AFTER}"
+          else
+            RANGE="${PUSH_AFTER}~1..${PUSH_AFTER}"
+          fi
+          echo "Scanning commit range: ${RANGE}"
+          gitleaks git --config .github/gitleaks.toml --redact --verbose --log-opts="${RANGE}"

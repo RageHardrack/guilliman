@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 
 import { Role } from '@prisma/client';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+
+import { resolveJwtSecret } from '../config/jwt-secrets';
 
 export interface JwtPayload {
   sub: string;
@@ -12,11 +15,12 @@ export interface JwtPayload {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(configService: ConfigService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET || 'lascar-dev-secret-key-1355',
+      secretOrKey: resolveJwtSecret(configService),
+      algorithms: ['HS256'],
     });
   }
 

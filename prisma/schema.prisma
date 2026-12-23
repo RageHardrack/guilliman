@@ -100,6 +100,7 @@ model User {
   name                 String?
   role                 Role                  @default(USER)
   isActive             Boolean               @default(true)
+  tokenVersion         Int                   @default(0) @map("token_version")
   taxProfileEnabled    Boolean               @default(false)
   taxCountry           String                @default("PE")
   taxRuc               String?

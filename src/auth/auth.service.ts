@@ -38,11 +38,7 @@ export class AuthService {
       },
     });
 
-    const accessToken = this.jwtService.sign({
-      sub: user.id,
-      email: user.email,
-      role: user.role,
-    });
+    const accessToken = this.signAccessToken(user);
 
     return {
       accessToken,
@@ -70,16 +66,19 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales inválidas.');
     }
 
-    const accessToken = this.jwtService.sign({
-      sub: user.id,
-      email: user.email,
-      role: user.role,
-    });
+    const accessToken = this.signAccessToken(user);
 
     return {
       accessToken,
       user: toUserProfile(user),
     };
+  }
+
+  async logout(userId: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { tokenVersion: { increment: 1 } },
+    });
   }
 
   async getProfile(userId: string) {
@@ -92,5 +91,20 @@ export class AuthService {
     }
 
     return toUserProfile(user);
+  }
+
+  private signAccessToken(user: {
+    id: string;
+    email: string;
+    role: string;
+    tokenVersion: number;
+  }) {
+    return this.jwtService.sign({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      app: 'TIQUE',
+      tv: user.tokenVersion,
+    });
   }
 }

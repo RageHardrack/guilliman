@@ -62,7 +62,7 @@ Guilliman sets no server-wide `TZ`: both calendars come from `src/common/domain/
 
 The tax math no longer assumes global constants. Each user carries:
 
-- **Initial tax credit** (`initial_tax_credits` table, unique per user and fiscal year): the carried-over balance a favor. Users without a row have no credit. The table is created on deploy by `prisma db push` (this repo keeps no migrations); seed the owner's known values with `bun prisma/seed.ts [email] [fiscalYear] [amount]` (defaults: first active ADMIN, 2026, S/ 2,800).
+- **Initial tax credit** (`initial_tax_credits` table, unique per user and fiscal year): the carried-over balance a favor. Users without a row have no credit. The table is created on deploy. Applied with versioned Prisma migrations via `scripts/migrate-startup.ts`; `0_init` is auto-baselined on the first deploy of an existing database. Use `bun run prisma:migrate:dev` for new migrations and `bun run prisma:migrate:deploy` to apply them; migration commands prefer `MIGRATION_DATABASE_URL` over `DATABASE_URL`. Seed the owner's known values with `bun prisma/seed.ts [email] [fiscalYear] [amount]` (defaults: first active ADMIN, 2026, S/ 2,800).
 - **RUC** (`User.taxRuc`): its last digit selects the SUNAT due-date row. The table lives in `src/tax/domain/sunat-due-dates.ts`, keyed by fiscal year and digit, and is digit-generic: only the verified 2026 digit-3 schedule is published today, and any other digit or year answers the generic day-20 fallback reported as `dueDateSource: "GENERIC_DAY_20"` instead of an invented SUNAT date. Adding a digit's published table is a data change only; both `tique_get_monthly_tax_checklist` and `tique_get_tax_calendar` read it from there.
 
 ### Security and Access Control
@@ -348,6 +348,17 @@ The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans
 
 A `userId` in the query or body is still accepted for compatibility, but it is ignored.
 
+### Session tokens, revalidation and logout (`/api/v1/auth/*`)
+
+Tique session tokens are HS256 JWTs signed with `JWT_SECRET` that carry `sub`, `email`, `role`, `app: 'TIQUE'` and `tv: <tokenVersion>`, and still expire after 7 days (S0a). Every authenticated request re-reads the user from PostgreSQL by `sub` and answers `401` when the user is missing, `isActive` is false, `app` is not `TIQUE`, or `tv` does not equal the stored `User.tokenVersion`; the role used by the guards always comes from the database row, never from the token. Tokens issued before this change (no `app` or `tv` claim) are rejected, so every user signs in once again. Leon keeps its own secret and `app: 'LEON'`; a Leon token is rejected on Tique routes, and MCP tokens (`gmcp_`), overlay feed tokens (`ovft_`) and the webhooks are unaffected.
+
+| Route | Access | Result |
+| --- | --- | --- |
+| `POST /api/v1/auth/logout` | JWT | Increments the caller's `tokenVersion` and answers `204`. It ends **every session of that user on all devices**: the same token, and any other token issued before, answers `401` afterwards. |
+| `POST /api/v1/auth/register` | JWT + `ADMIN` | Requires `RolesGuard` with `@Roles(Role.ADMIN)`, consistent with `/api/v1/admin/users`: a USER token answers `403`. |
+
+An admin password reset, deactivating a user (`isActive` true→false), or changing a user's role also increments `User.tokenVersion`, invalidating that user's existing sessions.
+
 ### Login rate limits (`POST /api/v1/auth/login`, `POST /api/v1/leon/auth/login`)
 
 Both login routes are limited per client IP and per normalized email (trimmed and lowercased) with progressive lockout:
@@ -363,7 +374,7 @@ The limiter state is **in memory**: it fits the single Guilliman container, and 
 
 ### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
 
-Each user keeps their own IANA time zone in `User.timezone` (`America/Lima`, `America/Caracas`, …), so finance days and months can follow the user instead of the server. The column is nullable with no default: `null` means "not set yet" and keeps the previous UTC behavior, and `prisma db push` at startup adds it (the repo keeps no migrations). The zone is read from PostgreSQL on every request, never from the JWT, so a 7-day token can never carry a stale zone.
+Each user keeps their own IANA time zone in `User.timezone` (`America/Lima`, `America/Caracas`, …), so finance days and months can follow the user instead of the server. The column is nullable with no default: `null` means "not set yet" and keeps the previous UTC behavior. Applied with versioned Prisma migrations via `scripts/migrate-startup.ts`; `0_init` is auto-baselined on the first deploy of an existing database. Use `bun run prisma:migrate:dev` for new migrations and `bun run prisma:migrate:deploy` to apply them; migration commands prefer `MIGRATION_DATABASE_URL` over `DATABASE_URL`. The zone is read from PostgreSQL on every request, never from the JWT, so a 7-day token can never carry a stale zone.
 
 `GET /api/v1/auth/me` returns `timezone` next to the existing profile fields (`null` when unset).
 
@@ -546,7 +557,7 @@ Inside this folder (`guilliman/`):
 docker compose up -d
 ```
 
-### 3. Configure Environment Variables and Sync Prisma
+### 3. Configure Environment Variables and Apply Prisma Migrations
 
 Create a `.env` file in `guilliman/`:
 
@@ -559,10 +570,10 @@ LEON_JWT_SECRET="<Leon signing secret, 32+ characters and different from JWT_SEC
 
 `JWT_SECRET` and `LEON_JWT_SECRET` are required and fail closed: Guilliman refuses to boot when either is missing, empty, shorter than 32 characters, or when both hold the same value. Tique and Leon each sign and verify HS256 tokens with their own secret, keeping the 7-day expiry.
 
-Sync the Prisma schema with PostgreSQL:
+Apply the Prisma migrations to PostgreSQL. Applied with versioned Prisma migrations via `scripts/migrate-startup.ts`; `0_init` is auto-baselined on the first deploy of an existing database. Use `bun run prisma:migrate:dev` for new migrations and `bun run prisma:migrate:deploy` to apply them; migration commands prefer `MIGRATION_DATABASE_URL` over `DATABASE_URL`.
 
 ```bash
-bunx prisma db push
+bun run prisma:migrate:deploy
 ```
 
 ### 4. Create or Update Family Users / Administrators (CLI)

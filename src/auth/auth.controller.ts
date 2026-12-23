@@ -9,10 +9,16 @@ import {
   Controller,
   Get,
   Post,
+  HttpCode,
+  HttpStatus,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 
+import { Role } from '@prisma/client';
+
+import { Roles } from './roles.decorator';
+import { RolesGuard } from './roles.guard';
 import { LoginDto } from './dtos/login.dto';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -25,7 +31,8 @@ import { LoginRateLimitInterceptor } from '../common/rate-limit/login-rate-limit
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
   @ApiBearerAuth()
   @Post('register')
   @ApiOperation({
@@ -34,6 +41,7 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'Usuario registrado exitosamente' })
   @ApiResponse({ status: 400, description: 'Datos de registro inválidos' })
   @ApiResponse({ status: 401, description: 'No autorizado' })
+  @ApiResponse({ status: 403, description: 'Requiere rol ADMIN' })
   async register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
@@ -59,5 +67,22 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'No autorizado' })
   async getProfile(@CurrentUser() user: { userId: string; email: string }) {
     return this.authService.getProfile(user.userId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Cerrar sesión en todos los dispositivos e invalidar los tokens del usuario',
+  })
+  @ApiResponse({
+    status: 204,
+    description: 'Sesión cerrada en todos los dispositivos',
+  })
+  @ApiResponse({ status: 401, description: 'No autorizado' })
+  async logout(@CurrentUser() user: { userId: string }): Promise<void> {
+    await this.authService.logout(user.userId);
   }
 }

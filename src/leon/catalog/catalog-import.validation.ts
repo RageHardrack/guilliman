@@ -1,10 +1,10 @@
 /**
  * Validation for the catalog import body.
  *
- * Guilliman registers no global `ValidationPipe` and does not depend on
- * `class-validator`, so the shape of a 7 MB-ish import cannot be trusted to a
- * decorator pipeline. This module is pure: it turns `unknown` into a validated
- * payload or throws a single, testable error type that the service maps to 400.
+ * The import body is a provider-shaped payload validated by this pure module
+ * instead of the decorator pipeline, so the shape of a 7 MB-ish import is not
+ * trusted to nested DTOs. This module turns `unknown` into a validated payload
+ * or throws a single, testable error type that the service maps to 400.
  */
 
 /** The largest batch the API accepts in one request (see S5 of leon-catalog-api). */

@@ -6,6 +6,7 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFastifyAdapter } from '../common/http/fastify-adapter';
+import { configureValidation } from '../common/validation/configure-validation';
 import { WatchtowerWebhookController } from './controllers/watchtower-webhook.controller';
 import { DiscordNotificationService } from '../discord/services/discord-notification.service';
 
@@ -56,6 +57,7 @@ async function bootApp(
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     createFastifyAdapter(),
   );
+  configureValidation(app);
   app.setGlobalPrefix('api/v1');
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

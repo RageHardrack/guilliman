@@ -22,6 +22,7 @@ import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CreateAccountDto } from '../dtos/create-account.dto';
 import { UpdateAccountDto } from '../dtos/update-account.dto';
 import { CurrentUser } from '../../../auth/current-user.decorator';
+import { ReconcileAccountDto } from '../dtos/reconcile-account.dto';
 import { AccountRepositoryPort } from '../../application/ports/account.repository.port';
 
 @ApiTags('Accounts')
@@ -120,8 +121,9 @@ export class AccountsController {
   }
 
   /**
-   * The app registers no global ValidationPipe, so the D11 day range is
-   * enforced here before any write: 1-31, or null/undefined to leave it unset.
+   * The D11 day range is enforced here before any write: 1-31, or
+   * null/undefined to leave it unset. The DTO whitelists the field and leaves
+   * this exact message as the business rule.
    */
   private assertValidPaymentDueDay(
     paymentDueDay: number | null | undefined,
@@ -154,7 +156,7 @@ export class AccountsController {
   async reconcile(
     @Param('id') id: string,
     @CurrentUser() user: { userId: string },
-    @Body() dto: { realBalance: number; note?: string },
+    @Body() dto: ReconcileAccountDto,
   ) {
     const result = await this.accountRepository.reconcile(
       id,

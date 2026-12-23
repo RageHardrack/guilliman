@@ -1,5 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
+import { Allow, IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
+
 import type { AccountType } from '../../domain/account.entity';
 
 export class UpdateAccountDto {
@@ -7,6 +9,8 @@ export class UpdateAccountDto {
     example: 'BCP Sueldo y Ahorros',
     description: 'Nombre de la cuenta',
   })
+  @IsOptional()
+  @IsString()
   name?: string;
 
   @ApiPropertyOptional({
@@ -21,12 +25,16 @@ export class UpdateAccountDto {
     example: 'SAVINGS',
     description: 'Tipo de cuenta',
   })
+  @IsOptional()
+  @IsIn(['CHECKING', 'SAVINGS', 'CREDIT_CARD', 'CASH', 'INVESTMENT', 'WALLET'])
   type?: AccountType;
 
   @ApiPropertyOptional({
     example: 2500.5,
     description: 'Saldo actual o ajustado',
   })
+  @IsOptional()
+  @IsNumber()
   balance?: number;
 
   @ApiPropertyOptional({
@@ -37,5 +45,41 @@ export class UpdateAccountDto {
     maximum: 31,
     nullable: true,
   })
+  @Allow()
   paymentDueDay?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Ignorado: Tique envía la moneda en el payload completo; el repositorio no la actualiza, igual que antes.',
+  })
+  @IsOptional()
+  @IsString()
+  currency?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Ignorado: Tique lo envía al actualizar tarjetas de crédito; la API lo descarta como antes.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  creditLimit?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Ignorado: Tique lo envía al actualizar tarjetas de crédito; la API lo descarta como antes.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  statementClosingDay?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Ignorado: Tique lo envía al actualizar tarjetas de crédito; la API lo descarta como antes.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  monthlyInterestRate?: number | null;
 }

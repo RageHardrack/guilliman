@@ -19,22 +19,10 @@ import {
 
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CurrentUser } from '../../../auth/current-user.decorator';
-import { RecurrenceFrequency } from '../../domain/subscription.entity';
 import { CreateSubscriptionDto } from '../dtos/create-subscription.dto';
+import { UpdateSubscriptionDto } from '../dtos/update-subscription.dto';
 import { RecordSubscriptionPaymentDto } from '../dtos/record-subscription-payment.dto';
 import { SubscriptionRepositoryPort } from '../../application/ports/subscription.repository.port';
-
-interface UpdateSubscriptionBody {
-  accountId?: string;
-  categoryId?: string | null;
-  name?: string;
-  amount?: number;
-  currency?: string;
-  frequency?: RecurrenceFrequency;
-  customIntervalDays?: number | null;
-  nextDueDate?: string;
-  isActive?: boolean;
-}
 
 @ApiTags('Subscriptions')
 @ApiBearerAuth()
@@ -118,8 +106,7 @@ export class SubscriptionsController {
   async update(
     @Param('id') id: string,
     @CurrentUser() user: { userId: string },
-    @Body()
-    dto: UpdateSubscriptionBody,
+    @Body() dto: UpdateSubscriptionDto,
   ) {
     const sub = await this.subscriptionRepository.update(id, user.userId, {
       ...dto,

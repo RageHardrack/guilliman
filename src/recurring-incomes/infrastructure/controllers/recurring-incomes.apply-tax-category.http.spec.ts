@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { RecurringIncome } from '../../domain/recurring-income.entity';
 import { RecurringIncomesController } from './recurring-incomes.controller';
+import { configureValidation } from '../../../common/validation/configure-validation';
 import { RecurringIncomeRepositoryPort } from '../../application/ports/recurring-income.repository.port';
 
 const income = new RecurringIncome({
@@ -64,6 +65,7 @@ describe('RecurringIncomesController (HTTP status contract)', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
+    configureValidation(app);
     app.setGlobalPrefix('api/v1');
     await app.init();
     await app.getHttpAdapter().getInstance().ready();

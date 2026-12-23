@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+import { Allow, IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
+
 import type { AccountType } from '../../domain/account.entity';
 
 export class CreateAccountDto {
@@ -8,12 +10,15 @@ export class CreateAccountDto {
     description:
       'Ignorado: el propietario siempre es el usuario del token. Se acepta solo por compatibilidad.',
   })
+  @IsOptional()
+  @IsString()
   userId?: string;
 
   @ApiProperty({
     example: 'Cuenta Principal',
     description: 'Nombre descriptivo de la cuenta',
   })
+  @IsString()
   name: string;
 
   @ApiProperty({
@@ -28,6 +33,7 @@ export class CreateAccountDto {
     example: 'CHECKING',
     description: 'Tipo de cuenta',
   })
+  @IsIn(['CHECKING', 'SAVINGS', 'CREDIT_CARD', 'CASH', 'INVESTMENT', 'WALLET'])
   type: AccountType;
 
   @ApiPropertyOptional({
@@ -35,6 +41,8 @@ export class CreateAccountDto {
     description: 'Saldo inicial',
     default: 0,
   })
+  @IsOptional()
+  @IsNumber()
   balance?: number;
 
   @ApiPropertyOptional({
@@ -42,6 +50,8 @@ export class CreateAccountDto {
     description: 'Moneda de la cuenta',
     default: 'USD',
   })
+  @IsOptional()
+  @IsString()
   currency?: string;
 
   @ApiPropertyOptional({
@@ -52,5 +62,33 @@ export class CreateAccountDto {
     maximum: 31,
     nullable: true,
   })
+  @Allow()
   paymentDueDay?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Ignorado: Tique lo envía al crear tarjetas de crédito; la API lo descarta como antes.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  creditLimit?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Ignorado: Tique lo envía al crear tarjetas de crédito; la API lo descarta como antes.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  statementClosingDay?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Ignorado: Tique lo envía al crear tarjetas de crédito; la API lo descarta como antes.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  monthlyInterestRate?: number | null;
 }

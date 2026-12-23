@@ -13,6 +13,7 @@ import { StreamFeedController } from './stream-feed.controller';
 import { sanitizeFeedUrl } from '../services/stream-feed-request.hook';
 import { OverlayFeedTokenGuard } from '../guards/overlay-feed-token.guard';
 import { StreamFeedBufferService } from '../services/stream-feed-buffer.service';
+import { configureValidation } from '../../../common/validation/configure-validation';
 import { StreamEventPublisher } from '../../application/ports/stream-event-publisher.port';
 import { OverlayFeedTokenService } from '../../application/services/overlay-feed-token.service';
 import { GetStreamingStatusUseCase } from '../../application/use-cases/get-streaming-status.use-case';
@@ -103,6 +104,7 @@ const buildApp = async (
     // A hijacked SSE response keeps its socket open; force-close it on teardown.
     new FastifyAdapter({ forceCloseConnections: true }),
   );
+  configureValidation(app);
   app.setGlobalPrefix('api/v1');
   // The production app enables a permissive global CORS; the feed's allow-list
   // must override it, including on refusals.

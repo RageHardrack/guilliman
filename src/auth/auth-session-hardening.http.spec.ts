@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AuthModule } from './auth.module';
 import { AdminModule } from '../admin/admin.module';
 import { createFastifyAdapter } from '../common/http/fastify-adapter';
+import { configureValidation } from '../common/validation/configure-validation';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 
 const JWT_SECRET = 't'.repeat(32);
@@ -138,6 +139,7 @@ async function bootApp(prisma: FakePrisma): Promise<NestFastifyApplication> {
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     createFastifyAdapter(),
   );
+  configureValidation(app);
   app.setGlobalPrefix('api/v1');
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

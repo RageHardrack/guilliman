@@ -1,7 +1,34 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+import { Allow, IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
+
 import type { TransactionType } from '../../domain/transaction.entity';
 import type { TaxPaymentConcept } from '../../../tax/domain/tax-payment-period';
+
+const TAX_CATEGORIES = [
+  'NONE',
+  'FOURTH_CATEGORY_INCOME',
+  'FIFTH_CATEGORY_INCOME',
+  'DEDUCTIBLE_EXPENSE_3UIT',
+] as const;
+
+const TAX_DOCUMENT_TYPES = [
+  'NONE',
+  'RXH',
+  'FACTURA',
+  'BOLETA',
+  'PAYROLL_SLIP',
+  'OTHER',
+] as const;
+
+const TAX_DEDUCTION_TYPES = [
+  'NONE',
+  'RESTAURANT_BAR',
+  'HOTEL',
+  'RENTAL',
+  'PROFESSIONAL_SERVICE',
+  'DOMESTIC_WORKER',
+] as const;
 
 export class CreateTransactionDto {
   @ApiProperty({
@@ -9,30 +36,38 @@ export class CreateTransactionDto {
     description: 'Ignorado: el propietario siempre sale del token JWT',
     deprecated: true,
   })
+  @IsOptional()
+  @IsString()
   userId: string;
 
   @ApiProperty({
     example: 'c1c48a73-98fe-4a4b-97e3-059adfbff02b',
     description: 'ID de la cuenta de origen',
   })
+  @IsString()
   accountId: string;
 
   @ApiPropertyOptional({
     example: 'e3c48a73-98fe-4a4b-97e3-059adfbff03c',
     description: 'ID de la cuenta destino (solo para transferencias)',
   })
+  @IsOptional()
+  @IsString()
   destinationAccountId?: string;
 
   @ApiPropertyOptional({
     example: 'f4c48a73-98fe-4a4b-97e3-059adfbff04d',
     description: 'ID de la categoría asociada',
   })
+  @IsOptional()
+  @IsString()
   categoryId?: string;
 
   @ApiProperty({
     example: 45.99,
     description: 'Monto de la transacción',
   })
+  @IsNumber()
   amount: number;
 
   @ApiPropertyOptional({
@@ -40,6 +75,8 @@ export class CreateTransactionDto {
     description:
       'Monto recibido en la cuenta destino (transferencias multimoneda)',
   })
+  @IsOptional()
+  @IsNumber()
   destinationAmount?: number;
 
   @ApiPropertyOptional({
@@ -47,6 +84,8 @@ export class CreateTransactionDto {
     description:
       'Tipo de cambio en PEN por USD. En un INCOME de una cuenta USD, si se omite Guilliman guarda el tipo de cambio comprador de SUNAT de la fecha; un valor enviado por el cliente siempre manda (override manual).',
   })
+  @IsOptional()
+  @IsNumber()
   exchangeRate?: number;
 
   @ApiProperty({
@@ -54,6 +93,7 @@ export class CreateTransactionDto {
     example: 'EXPENSE',
     description: 'Tipo de movimiento (INCOME, EXPENSE, TRANSFER)',
   })
+  @IsIn(['INCOME', 'EXPENSE', 'TRANSFER'])
   type: TransactionType;
 
   @ApiPropertyOptional({
@@ -61,24 +101,25 @@ export class CreateTransactionDto {
     description: 'Fecha del movimiento',
     default: 'Fecha actual',
   })
+  @IsOptional()
+  @IsString()
   date?: Date;
 
   @ApiPropertyOptional({
     example: 'Supermercado semanal',
     description: 'Nota descriptiva u observación',
   })
+  @IsOptional()
+  @IsString()
   note?: string;
 
   @ApiPropertyOptional({
-    enum: [
-      'NONE',
-      'FOURTH_CATEGORY_INCOME',
-      'FIFTH_CATEGORY_INCOME',
-      'DEDUCTIBLE_EXPENSE_3UIT',
-    ],
+    enum: TAX_CATEGORIES,
     example: 'FOURTH_CATEGORY_INCOME',
     description: 'Categoría tributaria (SUNAT)',
   })
+  @IsOptional()
+  @IsIn(TAX_CATEGORIES)
   taxCategory?:
     | 'NONE'
     | 'FOURTH_CATEGORY_INCOME'
@@ -86,10 +127,12 @@ export class CreateTransactionDto {
     | 'DEDUCTIBLE_EXPENSE_3UIT';
 
   @ApiPropertyOptional({
-    enum: ['NONE', 'RXH', 'FACTURA', 'BOLETA', 'PAYROLL_SLIP', 'OTHER'],
+    enum: TAX_DOCUMENT_TYPES,
     example: 'RXH',
     description: 'Tipo de comprobante tributario',
   })
+  @IsOptional()
+  @IsIn(TAX_DOCUMENT_TYPES)
   taxDocumentType?:
     'NONE' | 'RXH' | 'FACTURA' | 'BOLETA' | 'PAYROLL_SLIP' | 'OTHER';
 
@@ -97,26 +140,25 @@ export class CreateTransactionDto {
     example: 'E001-45',
     description: 'Número de comprobante tributario o recibo',
   })
+  @IsOptional()
+  @IsString()
   taxDocumentNumber?: string;
 
   @ApiPropertyOptional({
     example: 240.0,
     description: 'Monto retenido en la fuente (ej: 8% 4ta categoría)',
   })
+  @IsOptional()
+  @IsNumber()
   taxWithholdingAmount?: number;
 
   @ApiPropertyOptional({
-    enum: [
-      'NONE',
-      'RESTAURANT_BAR',
-      'HOTEL',
-      'RENTAL',
-      'PROFESSIONAL_SERVICE',
-      'DOMESTIC_WORKER',
-    ],
+    enum: TAX_DEDUCTION_TYPES,
     example: 'RESTAURANT_BAR',
     description: 'Tipo de deducción adicional 3 UIT',
   })
+  @IsOptional()
+  @IsIn(TAX_DEDUCTION_TYPES)
   taxDeductionType?:
     | 'NONE'
     | 'RESTAURANT_BAR'
@@ -131,6 +173,7 @@ export class CreateTransactionDto {
     description:
       'Concepto de pago SUNAT (opcional); requiere perfil SUNAT activo (enabled y PE)',
   })
+  @Allow()
   taxPaymentConcept?: TaxPaymentConcept | null;
 
   @ApiPropertyOptional({
@@ -138,5 +181,6 @@ export class CreateTransactionDto {
     description:
       'Período del pago SUNAT: YYYY-MM para pago a cuenta 4ta, YYYY para regularización anual, YYYY o YYYY-MM para multa/otro; requiere perfil SUNAT activo (enabled y PE)',
   })
+  @Allow()
   taxPaymentPeriod?: string | null;
 }

@@ -83,7 +83,8 @@ export class LeonCatalogImportBodyFactionDto {
 
 /**
  * Documentation-only shape of the import body: the runtime contract is enforced
- * by `parseCatalogImport`, because the project has no global validation pipe.
+ * by `parseCatalogImport`; the controller types the body as `unknown` so the
+ * global ValidationPipe leaves the provider-shaped payload untouched.
  */
 export class LeonCatalogImportBodyDto {
   @ApiProperty({ type: LeonCatalogImportBodyMetaDto })

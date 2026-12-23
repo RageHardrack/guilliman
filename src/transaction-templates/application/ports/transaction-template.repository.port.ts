@@ -2,8 +2,8 @@ import { TransactionTemplate } from '../../domain/transaction-template.entity';
 
 /**
  * Raw creation payload as accepted by the API. `type` and `defaultAmount`
- * arrive unvalidated (the app has no ValidationPipe); the domain entity is
- * the single place that validates them.
+ * keep their business rules in the domain entity, which is the single place
+ * that validates them (the global ValidationPipe leaves those rules intact).
  */
 export interface CreateTransactionTemplateData {
   userId: string;

@@ -154,6 +154,7 @@ Guilliman includes a native Discord Bot module and a webhook receiver for real-t
 - **`ReleaseEmbedBuilder`**: Builds rich embeds for release publications and changelog notes from `release` events.
 - **`GithubSignatureGuard`**: Validates HMAC-SHA256 signatures (`X-Hub-Signature-256`) in constant time (`crypto.timingSafeEqual`) over the exact raw request bytes. Without `GITHUB_WEBHOOK_SECRET` it rejects every request with 401, unless `GITHUB_WEBHOOK_ALLOW_UNSIGNED=true` outside production.
 - **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels.
+- **`WatchtowerTokenGuard`**: Requires the shared token in `X-Watchtower-Token` on `POST /api/v1/webhooks/watchtower`, compared with `crypto.timingSafeEqual` (length-safe) against `WATCHTOWER_WEBHOOK_SECRET`. When the variable is unset, empty or shorter than 32 characters the app still boots and logs one warning at boot naming the variable, but every request to the route answers 401 with a generic `Unauthorized` body. Watchtower sends the header through shoutrrr's generic `@X-Watchtower-Token=...` query parameter.
 
 ### Environment Variables
 
@@ -163,7 +164,18 @@ DISCORD_NOTIFICATIONS_CHANNEL_ID="tu_canal_discord_id"
 DISCORD_CHANGELOG_CHANNEL_ID="tu_canal_changelog_discord_id" # Optional: dedicated channel for releases; when unset, falls back to DISCORD_NOTIFICATIONS_CHANNEL_ID
 GITHUB_WEBHOOK_SECRET="tu_github_webhook_secret"
 GITHUB_WEBHOOK_ALLOW_UNSIGNED="false" # Local development only: "true" accepts unsigned webhooks when the secret is unset; ignored in production
+WATCHTOWER_WEBHOOK_SECRET="tu_watchtower_webhook_secret" # At least 32 characters; sent by Watchtower as X-Watchtower-Token. Generate with: openssl rand -hex 32
 ```
+
+### Watchtower Webhook Setup
+
+`POST /api/v1/webhooks/watchtower` requires `X-Watchtower-Token: <WATCHTOWER_WEBHOOK_SECRET>`. With the `containrrr/watchtower` image, shoutrrr's generic service adds that header through its custom-header query syntax:
+
+```text
+WATCHTOWER_NOTIFICATION_URL=generic+http://guilliman:3000/api/v1/webhooks/watchtower?@X-Watchtower-Token=<WATCHTOWER_WEBHOOK_SECRET>
+```
+
+Generate the secret with `openssl rand -hex 32` (at least 32 characters, URL-safe so the query string needs no escaping) and set the same value in Guilliman and Watchtower.
 
 ### GitHub Webhooks Setup
 
@@ -323,6 +335,19 @@ The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans
 | `:userId` in the path (`loans/user/:userId`, `tax/*/:userId`) different from the token's | 403, no changes                     |
 
 A `userId` in the query or body is still accepted for compatibility, but it is ignored.
+
+### Login rate limits (`POST /api/v1/auth/login`, `POST /api/v1/leon/auth/login`)
+
+Both login routes are limited per client IP and per normalized email (trimmed and lowercased) with progressive lockout:
+
+| Control | Limit | Behaviour |
+| --- | --- | --- |
+| Per normalized email | 5 failed attempts per 15 minutes | The 6th attempt answers `429`; the lockout starts at 15 minutes and doubles on each repeated breach up to a 1-hour cap |
+| Per client IP | 20 attempts per 15 minutes | The 21st attempt answers `429`, with the same progressive lockout |
+
+A limited request answers `429` with a `Retry-After` header in seconds and the body `{"statusCode":429,"message":"Demasiados intentos de inicio de sesión. Inténtalo de nuevo en unos minutos.","error":"Too Many Requests"}`. It is rejected before the controller runs, so it performs no bcrypt comparison and no database read, and existing and unknown emails receive the same response. A successful login resets that email's failure counter.
+
+The limiter state is **in memory**: it fits the single Guilliman container, and every counter and lockout resets on restart. The client IP is resolved by Fastify with `trustProxy` restricted to `['loopback', 'uniquelocal']` (`src/common/http/fastify-adapter.ts`), so `X-Forwarded-For` is honoured only from nginx-proxy or another private/Docker-network peer and an internet client cannot spoof its address.
 
 ### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
 

@@ -165,7 +165,19 @@ DISCORD_CHANGELOG_CHANNEL_ID="tu_canal_changelog_discord_id" # Optional: dedicat
 GITHUB_WEBHOOK_SECRET="tu_github_webhook_secret"
 GITHUB_WEBHOOK_ALLOW_UNSIGNED="false" # Local development only: "true" accepts unsigned webhooks when the secret is unset; ignored in production
 WATCHTOWER_WEBHOOK_SECRET="tu_watchtower_webhook_secret" # At least 32 characters; sent by Watchtower as X-Watchtower-Token. Generate with: openssl rand -hex 32
+CORS_ORIGINS="http://tique.localhost:1355,http://leon.localhost:1355,http://blog.localhost:1355" # Exact browser origins allowed to call the API; local development example
 ```
+
+### CORS (`CORS_ORIGINS`)
+
+Browsers may only call the API from the origins listed in `CORS_ORIGINS`, a comma-separated list of exact origins (`scheme://host[:port]`, whitespace around entries tolerated). A missing or empty variable does not prevent boot: the app logs one warning naming the variable and no cross-origin origin is allowed. An invalid entry (`*`, a trailing slash, a path, a query, a fragment, userinfo, a non-http(s) scheme or anything that is not `scheme://host[:port]`) rejects the boot with a message naming the variable and the offending entry.
+
+- An allowed origin gets its own value echoed back in `Access-Control-Allow-Origin` on simple and preflight requests. A disallowed browser origin gets no `Access-Control-Allow-Origin`.
+- Requests without an `Origin` header keep working unchanged: server-to-server calls (Hermes MCP, webhooks, Blog/Overlay SSR, curl, health checks) are never touched by CORS.
+- `Access-Control-Allow-Credentials` is not sent: Tique and Leon authenticate with Bearer tokens from storage and no client uses cookies.
+- Local development behind Portless (plain HTTP on port 1355) uses one origin per app, for example `http://tique.localhost:1355`, `http://leon.localhost:1355` or `http://blog.localhost:1355`.
+- In production Compose builds the value from the same domain variables nginx-proxy serves: `https://${FINANCIAPP_DOMINIO},https://${LEON_DOMINIO:-leon.dragon-azul.dev},https://${BLOG_DOMINIO}`.
+- The overlay feed keeps its own stricter `STREAM_FEED_ALLOWED_ORIGINS` allowlist, which overrides the global CORS headers on that route.
 
 ### Watchtower Webhook Setup
 

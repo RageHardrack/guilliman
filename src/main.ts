@@ -4,6 +4,7 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module';
 import { configureSwagger } from './swagger';
 import { registerBodyParsers } from './body-parsers';
+import { configureCors } from './common/cors/configure-cors';
 import { createFastifyAdapter } from './common/http/fastify-adapter';
 import {
   mcpHttpRouteUrl,
@@ -25,11 +26,7 @@ async function bootstrap() {
     adapter,
   );
 
-  app.enableCors({
-    origin: true,
-    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-    credentials: true,
-  });
+  configureCors(app, process.env.CORS_ORIGINS);
   app.setGlobalPrefix(GLOBAL_PREFIX);
 
   configureSwagger(app, process.env);

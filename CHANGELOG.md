@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-23
+
 ### Security
 
 - **webhooks**: `POST /api/v1/webhooks/watchtower` now requires the shared token sent in the `X-Watchtower-Token` header, compared with `crypto.timingSafeEqual` (length-safe) against `WATCHTOWER_WEBHOOK_SECRET` (AUTH-8, Phase 0 item 5). The route fails closed: when the variable is unset, empty or shorter than 32 characters the app still boots and logs a single warning naming the variable (never its value), while every request answers `401` with the generic body `{ statusCode: 401, message: "Unauthorized", error: "Unauthorized" }` and no Discord message is sent. An authorized request keeps the previous behavior unchanged. The error branch no longer returns `error.message` to the caller: the detail is logged server-side and the response carries the generic `dispatch_failed` message. Watchtower sends the token through shoutrrr's generic custom-header query parameter (`@X-Watchtower-Token=${WATCHTOWER_WEBHOOK_SECRET}`), and Compose passes `${WATCHTOWER_WEBHOOK_SECRET:?WATCHTOWER_WEBHOOK_SECRET is required}` to Guilliman.

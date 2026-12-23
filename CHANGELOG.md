@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Security
+
+- **auth**: JWT secrets now fail closed and are read through `ConfigService` instead of `process.env` at import time. `JWT_SECRET` and a distinct `LEON_JWT_SECRET` are both required, at least 32 characters long; boot throws an error naming the offending variable (never its value) when either is missing, empty, shorter than 32 characters, or equal to the other. The hard-coded development fallback literals and Leon's fallback to `JWT_SECRET` are removed. Both JWT strategies pin `algorithms: ['HS256']` for verification and both modules sign explicitly with HS256, keeping the 7-day expiry, token payload shape and Leon's `app: 'LEON'` check unchanged.
+
 ## [0.14.0] - 2026-12-22
 
 ### Added

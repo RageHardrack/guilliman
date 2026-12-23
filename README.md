@@ -673,3 +673,9 @@ cosign verify \
 # Inspect the attached provenance and SBOM attestations
 docker buildx imagetools inspect "ghcr.io/ragehardrack/guilliman@${DIGEST}"
 ```
+
+### Container runtime
+
+The runtime image runs as the non-root `app` user (uid/gid `10001`), never root, and listens on port `3000`. The process only reads `/app` (`dist`, `node_modules`, `prisma`, `scripts`); the writable paths are `HOME=/home/app` and `TMPDIR=/tmp`. The Lascar Compose needs no port change: the container port and internal service address stay `guilliman:3000`.
+
+`.dockerignore` keeps `.env`, `.env.*` (except `!.env.example`), `*.pem` and `*.key` out of the build context.

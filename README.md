@@ -643,3 +643,33 @@ Guilliman follows GitFlow with two long-lived branches: `main` (production, one 
 - Changes reach `main` **only** through a release PR opened from `dev`; `main` is never pushed to directly.
 - The version number and the release notes come from the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md): the release PR moves it under a new `## [X.Y.Z] - YYYY-MM-DD` heading.
 - Merging that release PR is what publishes the GHCR image and posts the changelog to Discord.
+
+---
+
+## 🔐 CI/CD Supply Chain
+
+Workflows live in [`.github/workflows/`](.github/workflows/): `ci.yml` (tests, migrations, secret scan), `release-check.yml` (release PR rules) and `release.yml` (image and GitHub Release on merge to `main`).
+
+- **Pinned actions**: every `uses:` reference is pinned to a full commit SHA with the release tag as a trailing comment (`uses: actions/checkout@<40-hex> # v7.0.1`). Mutable major tags are never executed.
+- **Least privilege**: every workflow starts from `permissions: contents: read`. Only the `release` job elevates its token (`contents: write`, `packages: write`, `pull-requests: read`, `id-token: write`), and `release-check` adds `pull-requests: read` at job level.
+- **Dependabot**: [`.github/dependabot.yml`](.github/dependabot.yml) opens weekly PRs against `dev` for the `bun` ecosystem (running Bun ≥ 1.1.39 with `bun.lock`) and for `github-actions`, grouping minor and patch updates. Action bumps update the pinned SHA and its version comment together.
+- **Secret scanning**: `ci.yml` runs the `gitleaks` CLI (v8.30.1, downloaded from the pinned GitHub release and verified against its SHA-256) over the PR range (`origin/<base>..HEAD`) or the pushed commit range, using [`.github/gitleaks.toml`](.github/gitleaks.toml), which allowlists `**/*.spec.ts`, `test/` fixtures and the throwaway PostgreSQL credentials of the CI service container. GitGuardian is configured with [`.gitguardian.yaml`](.gitguardian.yaml) and inline `# ggignore` markers in `ci.yml` for the same fixtures; no workflow is ignored as a whole.
+- **Audit gate**: `ci.yml` runs `bun audit --audit-level=critical`, so any critical advisory fails the build while the accepted residual high/moderate advisories from upstream exact pins do not.
+- **Provenance, SBOM and signature**: the release image is pushed with `provenance: mode=max` and `sbom: true`, which attaches SLSA provenance and an SBOM to the image index, and then signed keyless with `cosign` by digest (`cosign sign --yes <image>@sha256:<digest>`). Keyless signing uses the workflow OIDC identity, so no long-lived key is stored.
+
+Verify a published image:
+
+```bash
+# Resolve the digest of a tag
+DIGEST=$(docker buildx imagetools inspect ghcr.io/ragehardrack/guilliman:v0.17.0 \
+  --format '{{json .Manifest.Digest}}' | tr -d '"')
+
+# Verify the keyless signature against the release workflow identity
+cosign verify \
+  --certificate-identity 'https://github.com/ragehardrack/guilliman/.github/workflows/release.yml@refs/heads/main' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+  "ghcr.io/ragehardrack/guilliman@${DIGEST}"
+
+# Inspect the attached provenance and SBOM attestations
+docker buildx imagetools inspect "ghcr.io/ragehardrack/guilliman@${DIGEST}"
+```

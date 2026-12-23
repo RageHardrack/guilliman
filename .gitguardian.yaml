@@ -1,0 +1,12 @@
+version: 2
+secret:
+  ignored_paths:
+    - '**/*.spec.ts'
+    - 'test/**'
+    - 'test/**/*'
+    - '.gitguardian.yaml'
+  ignored_matches:
+    - name: 'CI throwaway PostgreSQL credentials'
+      match: 'guilliman_ci'
+    - name: 'CI throwaway PostgreSQL database name'
+      match: 'guilliman_shadow'

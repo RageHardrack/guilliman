@@ -1,0 +1,18 @@
+# Gitleaks configuration for Guilliman.
+# Extends the default ruleset and allowlists test fixtures and the throwaway
+# PostgreSQL credentials declared inside the CI workflow only.
+title = "Guilliman gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and CI throwaway PostgreSQL credentials"
+paths = [
+    '''.*\.spec\.ts$''',
+    '''^test/''',
+]
+regexes = [
+    '''guilliman_ci''',
+    '''guilliman_shadow''',
+]

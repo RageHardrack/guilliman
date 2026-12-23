@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Security
+
+- **ci**: CI/CD supply-chain hardening (INFRA-7, S13, Phase 2 item T8). Every third-party action in `ci.yml`, `release.yml` and `release-check.yml` is pinned to a full commit SHA with its version as a trailing comment, and every workflow starts from top-level `permissions: contents: read`; only the `release` job elevates (`contents: write`, `packages: write`, `pull-requests: read`, `id-token: write`) and `release-check` adds `pull-requests: read` at job level. New `.github/dependabot.yml` opens weekly grouped minor/patch PRs against `dev` for the `bun` ecosystem (`bun.lock`) and for `github-actions`. `ci.yml` gains a `secret-scan` job that downloads the pinned gitleaks v8.30.1 CLI release, verifies its SHA-256 and scans the PR or push commit range with `.github/gitleaks.toml` (allowlisting `**/*.spec.ts`, `test/` fixtures and the CI throwaway PostgreSQL credentials), plus a `bun audit --audit-level=critical` gate in the test job so accepted residual high/moderate advisories do not fail CI but any critical advisory does. `.gitguardian.yaml` (v2) ignores test fixtures and the CI throwaway database credentials through `ignored_paths`/`ignored_matches`, backed by inline `# ggignore` markers in `ci.yml` instead of ignoring the whole workflow. The release image is built with `provenance: mode=max` and `sbom: true` and signed keyless with cosign by digest (`cosign sign --yes <image>@<digest>`); tags, image names and the GitHub Release/Discord flow are unchanged, and the README documents how to verify the signature and attestations.
+
 ## [0.16.0] - 2026-12-23
 
 ### Security

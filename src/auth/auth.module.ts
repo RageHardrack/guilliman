@@ -8,12 +8,14 @@ import { JwtStrategy } from './jwt.strategy';
 import { AuthController } from './auth.controller';
 import { resolveJwtSecret } from '../config/jwt-secrets';
 import { PrismaModule } from '../infrastructure/database/prisma/prisma.module';
+import { LoginRateLimitModule } from '../common/rate-limit/login-rate-limit.module';
 
 @Module({
   imports: [
     PrismaModule,
     PassportModule,
     ConfigModule,
+    LoginRateLimitModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({

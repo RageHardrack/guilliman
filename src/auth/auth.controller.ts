@@ -1,16 +1,24 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
 
 import { LoginDto } from './dtos/login.dto';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RegisterDto } from './dtos/register.dto';
 import { CurrentUser } from './current-user.decorator';
+import { LoginRateLimitInterceptor } from '../common/rate-limit/login-rate-limit.interceptor';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -31,9 +39,14 @@ export class AuthController {
   }
 
   @Post('login')
+  @UseInterceptors(LoginRateLimitInterceptor)
   @ApiOperation({ summary: 'Iniciar sesión y obtener JWT token' })
   @ApiResponse({ status: 200, description: 'Autenticación exitosa' })
   @ApiResponse({ status: 401, description: 'Credenciales inválidas' })
+  @ApiResponse({
+    status: 429,
+    description: 'Demasiados intentos de inicio de sesión',
+  })
   async login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
   }

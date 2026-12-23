@@ -1,12 +1,10 @@
 import { NestFactory } from '@nestjs/core';
-import {
-  FastifyAdapter,
-  NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import { NestFastifyApplication } from '@nestjs/platform-fastify';
 
 import { AppModule } from './app.module';
 import { configureSwagger } from './swagger';
 import { registerBodyParsers } from './body-parsers';
+import { createFastifyAdapter } from './common/http/fastify-adapter';
 import {
   mcpHttpRouteUrl,
   allowBodilessMethodsOnMcpRoute,
@@ -16,7 +14,7 @@ import {
 const GLOBAL_PREFIX = 'api/v1';
 
 async function bootstrap() {
-  const adapter = new FastifyAdapter();
+  const adapter = createFastifyAdapter();
   registerBodyParsers(adapter);
   // S14: the MCP route keeps its own 405 answer for GET and DELETE, whatever
   // JSON body parser the application installs.

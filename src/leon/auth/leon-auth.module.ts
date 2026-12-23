@@ -8,10 +8,12 @@ import { LeonRolesGuard } from '../guards/leon-roles.guard';
 import { LeonAuthController } from './leon-auth.controller';
 import { LeonJwtStrategy } from '../guards/leon-jwt.strategy';
 import { resolveLeonJwtSecret } from '../../config/jwt-secrets';
+import { LoginRateLimitModule } from '../../common/rate-limit/login-rate-limit.module';
 
 @Module({
   imports: [
     ConfigModule,
+    LoginRateLimitModule,
     PassportModule.register({ defaultStrategy: 'leon-jwt' }),
     JwtModule.registerAsync({
       inject: [ConfigService],

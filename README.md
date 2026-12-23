@@ -324,6 +324,19 @@ The `accounts`, `transactions`, `categories`, `budgets`, `savings-goals`, `loans
 
 A `userId` in the query or body is still accepted for compatibility, but it is ignored.
 
+### Login rate limits (`POST /api/v1/auth/login`, `POST /api/v1/leon/auth/login`)
+
+Both login routes are limited per client IP and per normalized email (trimmed and lowercased) with progressive lockout:
+
+| Control | Limit | Behaviour |
+| --- | --- | --- |
+| Per normalized email | 5 failed attempts per 15 minutes | The 6th attempt answers `429`; the lockout starts at 15 minutes and doubles on each repeated breach up to a 1-hour cap |
+| Per client IP | 20 attempts per 15 minutes | The 21st attempt answers `429`, with the same progressive lockout |
+
+A limited request answers `429` with a `Retry-After` header in seconds and the body `{"statusCode":429,"message":"Demasiados intentos de inicio de sesión. Inténtalo de nuevo en unos minutos.","error":"Too Many Requests"}`. It is rejected before the controller runs, so it performs no bcrypt comparison and no database read, and existing and unknown emails receive the same response. A successful login resets that email's failure counter.
+
+The limiter state is **in memory**: it fits the single Guilliman container, and every counter and lockout resets on restart. The client IP is resolved by Fastify with `trustProxy` restricted to `['loopback', 'uniquelocal']` (`src/common/http/fastify-adapter.ts`), so `X-Forwarded-For` is honoured only from nginx-proxy or another private/Docker-network peer and an internet client cannot spoof its address.
+
 ### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
 
 Each user keeps their own IANA time zone in `User.timezone` (`America/Lima`, `America/Caracas`, …), so finance days and months can follow the user instead of the server. The column is nullable with no default: `null` means "not set yet" and keeps the previous UTC behavior, and `prisma db push` at startup adds it (the repo keeps no migrations). The zone is read from PostgreSQL on every request, never from the JWT, so a 7-day token can never carry a stale zone.

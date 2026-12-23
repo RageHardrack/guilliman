@@ -396,6 +396,17 @@ Login responses and password handling are shared across Tique and Leon (`src/com
 - **Exchange-rate sync is ADMIN-only.** `POST /api/v1/exchange-rates/sync` requires `JwtAuthGuard` + `RolesGuard` with `@Roles(Role.ADMIN)`: a USER token answers `403`, no token `401`. The `GET` rate routes stay public.
 - **Hard delete refuses users with financial rows.** `DELETE /api/v1/admin/users/:id` answers `409` with `{"statusCode":409,"message":"No se puede eliminar el usuario porque tiene datos financieros asociados. Desactívalo para retirar el acceso.","error":"Conflict"}` when the user owns accounts, transactions, budgets, loans, savings goals, subscriptions, recurring incomes, categories or transaction templates, and deletes nothing. Deactivation (`PATCH` with `{"isActive": false}`) remains the way to remove access; deleting a user with no financial rows still works.
 
+### HTTP security headers and request body limits
+
+`@fastify/helmet` is registered in `src/common/security/configure-security-headers.ts` and applies to every API response:
+
+- **Headers.** Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
+- **Swagger UI.** With `SWAGGER_ENABLED=true` the docs routes receive a docs-scoped CSP (`default-src 'self'; … script-src 'self' 'unsafe-inline'`) instead of the strict JSON policy, so Swagger UI renders; every other route keeps the strict API CSP.
+- **HSTS.** Helmet's HSTS is disabled on purpose: nginx-proxy already sends `Strict-Transport-Security: max-age=31536000`, and the API must not emit a second, shorter value.
+- **Body limit.** Fastify is configured with an explicit 1 MiB `bodyLimit` for every route (MCP included); a larger body answers `413` before the handler runs.
+- **Malformed JSON.** A request with `Content-Type: application/json` and an invalid body answers `400` with `{"statusCode":400,"message":"Invalid JSON body","error":"Bad Request"}`. The GitHub, Twitch and Watchtower webhooks and the MCP route keep their raw or tolerant body handling and are exempt.
+- **Streaming feed.** `GET /api/v1/streaming/feed` authenticates only with `Authorization: Bearer ovft_…`; a `?token=` query string is not a credential, and a request carrying only that query answers `401`.
+
 ### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
 
 Each user keeps their own IANA time zone in `User.timezone` (`America/Lima`, `America/Caracas`, …), so finance days and months can follow the user instead of the server. The column is nullable with no default: `null` means "not set yet" and keeps the previous UTC behavior. Applied with versioned Prisma migrations via `scripts/migrate-startup.ts`; `0_init` is auto-baselined on the first deploy of an existing database. Use `bun run prisma:migrate:dev` for new migrations and `bun run prisma:migrate:deploy` to apply them; migration commands prefer `MIGRATION_DATABASE_URL` over `DATABASE_URL`. The zone is read from PostgreSQL on every request, never from the JWT, so a 7-day token can never carry a stale zone.

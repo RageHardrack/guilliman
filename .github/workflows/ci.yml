@@ -20,11 +20,11 @@ jobs:
         env:
           POSTGRES_USER: guilliman_ci
           POSTGRES_PASSWORD: guilliman_ci # ggignore
-          POSTGRES_DB: guilliman_shadow
+          POSTGRES_DB: guilliman_ci
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U guilliman_ci -d guilliman_shadow"
+          --health-cmd "pg_isready -U guilliman_ci -d guilliman_ci"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -56,9 +56,14 @@ jobs:
       - name: Check migrations for destructive SQL
         run: bun run scripts/check-migration-sql.ts
 
+      - name: Create shadow database for the migration diff
+        env:
+          PGPASSWORD: guilliman_ci # ggignore
+        run: createdb -h localhost -p 5432 -U guilliman_ci guilliman_shadow
+
       - name: Check schema matches migrations
         env:
-          MIGRATION_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow # ggignore
+          MIGRATION_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_ci # ggignore
           SHADOW_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow # ggignore
         run: bun x prisma migrate diff --from-migrations ./prisma/migrations --to-schema ./prisma/schema.prisma --exit-code
 

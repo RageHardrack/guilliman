@@ -153,7 +153,7 @@ Guilliman includes a native Discord Bot module and a webhook receiver for real-t
 - **`WorkflowEmbedBuilder`**: Builds color-coded rich embeds (green = success, red = failure, blue = in progress, orange = timeout/alert) with links to the repository, branch, truncated commit, and duration.
 - **`ReleaseEmbedBuilder`**: Builds rich embeds for release publications and changelog notes from `release` events.
 - **`GithubSignatureGuard`**: Validates HMAC-SHA256 signatures (`X-Hub-Signature-256`) in constant time (`crypto.timingSafeEqual`) over the exact raw request bytes. Without `GITHUB_WEBHOOK_SECRET` it rejects every request with 401, unless `GITHUB_WEBHOOK_ALLOW_UNSIGNED=true` outside production.
-- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels.
+- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels. Workflow and check events triggered by Dependabot are skipped instead of posted (see [Dependabot webhook filter](#dependabot-webhook-filter)).
 - **`WatchtowerTokenGuard`**: Requires the shared token in `X-Watchtower-Token` on `POST /api/v1/webhooks/watchtower`, compared with `crypto.timingSafeEqual` (length-safe) against `WATCHTOWER_WEBHOOK_SECRET`. When the variable is unset, empty or shorter than 32 characters the app still boots and logs one warning at boot naming the variable, but every request to the route answers 401 with a generic `Unauthorized` body. Watchtower sends the header through shoutrrr's generic `@X-Watchtower-Token=...` query parameter.
 
 ### Environment Variables
@@ -196,6 +196,10 @@ Generate the secret with `openssl rand -hex 32` (at least 32 characters, URL-saf
 3. **Content type**: `application/json`
 4. **Secret**: the same value configured in `GITHUB_WEBHOOK_SECRET`.
 5. **Events**: choose _Let me select individual events_ and tick **Workflow runs** and **Releases**.
+
+### Dependabot webhook filter
+
+Dependabot opens CI PRs on its own, so its notifications are not posted to Discord: a `workflow_run`, `check_run` or `check_suite` event whose `sender`, `actor` or `triggering_actor` login is `dependabot[bot]` – including a `github-actions[bot]` run triggered by Dependabot when the payload exposes `triggering_actor` – is ignored. The endpoint logs the skip at debug level and answers `200` with `{"status":"ignored","reason":"dependabot_triggered"}` without sending an embed. Human workflow runs, published `release` events (even if the sender is Dependabot) and Watchtower deployment notifications are unaffected.
 
 ---
 
@@ -652,9 +656,10 @@ Workflows live in [`.github/workflows/`](.github/workflows/): `ci.yml` (tests, m
 
 - **Pinned actions**: every `uses:` reference is pinned to a full commit SHA with the release tag as a trailing comment (`uses: actions/checkout@<40-hex> # v7.0.1`). Mutable major tags are never executed.
 - **Least privilege**: every workflow starts from `permissions: contents: read`. Only the `release` job elevates its token (`contents: write`, `packages: write`, `pull-requests: read`, `id-token: write`), and `release-check` adds `pull-requests: read` at job level.
-- **Dependabot**: [`.github/dependabot.yml`](.github/dependabot.yml) opens weekly PRs against `dev` for the `bun` ecosystem (running Bun ≥ 1.1.39 with `bun.lock`) and for `github-actions`, grouping minor and patch updates. Action bumps update the pinned SHA and its version comment together.
+- **Dependabot**: [`.github/dependabot.yml`](.github/dependabot.yml) opens monthly PRs against `dev` for the `bun` ecosystem (running Bun ≥ 1.1.39 with `bun.lock`) and for `github-actions`, with `open-pull-requests-limit: 3`. Major updates (`version-update:semver-major`) are ignored for both ecosystems, so each cycle opens at most one grouped PR for `github-actions` and one grouped minor-and-patch PR for `bun`. Action bumps update the pinned SHA and its version comment together.
 - **Secret scanning**: `ci.yml` runs the `gitleaks` CLI (v8.30.1, downloaded from the pinned GitHub release and verified against its SHA-256) over the PR range (`origin/<base>..HEAD`) or the pushed commit range, using [`.github/gitleaks.toml`](.github/gitleaks.toml), which allowlists `**/*.spec.ts`, `test/` fixtures and the throwaway PostgreSQL credentials of the CI service container. GitGuardian is configured with [`.gitguardian.yaml`](.gitguardian.yaml) and inline `# ggignore` markers in `ci.yml` for the same fixtures; no workflow is ignored as a whole.
 - **Audit gate**: `ci.yml` runs `bun audit --audit-level=critical`, so any critical advisory fails the build while the accepted residual high/moderate advisories from upstream exact pins do not.
+- **Schema drift check**: `ci.yml` replays the committed migrations into a dedicated `guilliman_shadow` database and runs `prisma migrate diff --from-migrations ./prisma/migrations --to-schema ./prisma/schema.prisma --exit-code`. The migration/migration engine database is `guilliman_ci` and the shadow database is created by a `createdb` step; Prisma rejects using the same database as both main and shadow (P3025), so the two URLs must point at distinct databases.
 - **Provenance, SBOM and signature**: the release image is pushed with `provenance: mode=max` and `sbom: true`, which attaches SLSA provenance and an SBOM to the image index, and then signed keyless with `cosign` by digest (`cosign sign --yes <image>@sha256:<digest>`). Keyless signing uses the workflow OIDC identity, so no long-lived key is stored.
 
 Verify a published image:

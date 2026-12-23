@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Security
+
+- **webhooks**: `POST /api/v1/webhooks/github` no longer posts a Discord CI embed for workflow/check notifications triggered by Dependabot (T15). A `workflow_run`, `check_run` or `check_suite` event whose `sender`, `actor` or `triggering_actor` login is `dependabot[bot]` — including a `github-actions[bot]` run triggered by Dependabot when the payload exposes `triggering_actor` — answers `200` with `{"status":"ignored","reason":"dependabot_triggered"}`, logs the skip at debug level and sends no embed. Human workflow runs, published releases (even with a Dependabot sender) and Watchtower deployment notifications keep their previous behavior.
+
+### Changed
+
+- **ci**: Dependabot now opens at most 3 PRs per ecosystem against `dev`, on a monthly schedule, ignoring semver-major updates, with a single grouped PR for `github-actions` and a single grouped minor-and-patch PR for `bun` (T13).
+
+### Fixed
+
+- **ci**: The "Check schema matches migrations" job no longer fails with Prisma P3025 after the Prisma 7.10.1 bump (T14). The CI postgres service exposed a single database (`guilliman_shadow`) and both `MIGRATION_DATABASE_URL` and `SHADOW_DATABASE_URL` pointed at it; Prisma 7.10.1's schema engine rejects using the same database as the main and shadow databases. The service now creates `guilliman_ci` as the migration database, a `createdb` step creates a distinct `guilliman_shadow` database, and each URL points at its own database.
+
 ## [0.16.1] - 2026-12-23
 
 ### Security

@@ -7,8 +7,10 @@ import {
   HttpStatus,
   Logger,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 
+import { WatchtowerTokenGuard } from '../guards/watchtower-token.guard';
 import { WatchtowerEmbedBuilder } from '../../discord/builders/watchtower-embed.builder';
 import { DiscordNotificationService } from '../../discord/services/discord-notification.service';
 import type {
@@ -28,6 +30,7 @@ export class WatchtowerWebhookController {
 
   @Post('watchtower')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(WatchtowerTokenGuard)
   @ApiOperation({
     summary: 'Receive and process Watchtower container update events',
   })
@@ -78,7 +81,7 @@ export class WatchtowerWebhookController {
       );
       return {
         status: 'error',
-        message: error?.message || 'dispatch_failed',
+        message: 'dispatch_failed',
       };
     }
   }

@@ -1,7 +1,14 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { LeonRole } from '@prisma/client';
-import * as bcrypt from 'bcrypt';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
+import { LeonRole } from '@prisma/client';
+
+import { hashPassword } from '../../common/password/password-hashing';
+import { passwordPolicyError } from '../../common/password/password-policy';
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
 import {
   CreateLeonUserDto,
@@ -29,15 +36,22 @@ export class LeonAdminUsersService {
   }
 
   async createUser(dto: CreateLeonUserDto) {
+    const policyError = passwordPolicyError(dto.password, 'en');
+    if (policyError) {
+      throw new BadRequestException(policyError);
+    }
+
     const existing = await this.prisma.leonUser.findUnique({
       where: { email: dto.email.toLowerCase() },
     });
 
     if (existing) {
-      throw new ConflictException(`User with email ${dto.email} already exists`);
+      throw new ConflictException(
+        `User with email ${dto.email} already exists`,
+      );
     }
 
-    const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const hashedPassword = await hashPassword(dto.password);
 
     return this.prisma.leonUser.create({
       data: {
@@ -57,7 +71,11 @@ export class LeonAdminUsersService {
     });
   }
 
-  async updateUser(adminUserId: string, targetUserId: string, dto: UpdateLeonUserDto) {
+  async updateUser(
+    adminUserId: string,
+    targetUserId: string,
+    dto: UpdateLeonUserDto,
+  ) {
     const user = await this.prisma.leonUser.findUnique({
       where: { id: targetUserId },
     });
@@ -67,11 +85,19 @@ export class LeonAdminUsersService {
     }
 
     if (adminUserId === targetUserId && dto.isActive === false) {
-      throw new BadRequestException('Administrators cannot deactivate their own account');
+      throw new BadRequestException(
+        'Administrators cannot deactivate their own account',
+      );
     }
 
-    if (adminUserId === targetUserId && dto.role && dto.role !== LeonRole.ADMIN) {
-      throw new BadRequestException('Administrators cannot demote their own account');
+    if (
+      adminUserId === targetUserId &&
+      dto.role &&
+      dto.role !== LeonRole.ADMIN
+    ) {
+      throw new BadRequestException(
+        'Administrators cannot demote their own account',
+      );
     }
 
     return this.prisma.leonUser.update({
@@ -93,6 +119,11 @@ export class LeonAdminUsersService {
   }
 
   async resetPassword(targetUserId: string, dto: ResetLeonPasswordDto) {
+    const policyError = passwordPolicyError(dto.newPassword, 'en');
+    if (policyError) {
+      throw new BadRequestException(policyError);
+    }
+
     const user = await this.prisma.leonUser.findUnique({
       where: { id: targetUserId },
     });
@@ -101,7 +132,7 @@ export class LeonAdminUsersService {
       throw new NotFoundException(`User with ID ${targetUserId} not found`);
     }
 
-    const hashedPassword = await bcrypt.hash(dto.newPassword, 10);
+    const hashedPassword = await hashPassword(dto.newPassword);
 
     await this.prisma.leonUser.update({
       where: { id: targetUserId },
@@ -113,7 +144,9 @@ export class LeonAdminUsersService {
 
   async deleteUser(adminUserId: string, targetUserId: string) {
     if (adminUserId === targetUserId) {
-      throw new BadRequestException('Administrators cannot delete their own account');
+      throw new BadRequestException(
+        'Administrators cannot delete their own account',
+      );
     }
 
     const user = await this.prisma.leonUser.findUnique({

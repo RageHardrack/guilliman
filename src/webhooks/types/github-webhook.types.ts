@@ -53,6 +53,7 @@ export interface GitHubWorkflowRun {
   updated_at: string;
   run_started_at: string;
   actor: GitHubActor;
+  triggering_actor?: GitHubActor;
   head_commit: GitHubCommit;
   repository: GitHubRepository;
 }
@@ -68,6 +69,7 @@ export interface GitHubWorkflowRunPayload {
   workflow_run: GitHubWorkflowRun;
   repository: GitHubRepository;
   sender: GitHubActor;
+  triggering_actor?: GitHubActor;
 }
 
 export interface GitHubRelease {

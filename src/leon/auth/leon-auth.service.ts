@@ -1,12 +1,24 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
+import { Logger, Injectable, UnauthorizedException } from '@nestjs/common';
 
-import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
 import { LeonLoginDto } from './dtos/leon-login.dto';
+import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
+import {
+  hashPassword,
+  verifyPassword,
+  needsPasswordRehash,
+} from '../../common/password/password-hashing';
+
+/**
+ * AUTH-6 (A1): one message for every login failure so the response never
+ * reveals whether an email is registered or active.
+ */
+export const LEON_INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials';
 
 @Injectable()
 export class LeonAuthService {
+  private readonly logger = new Logger(LeonAuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -17,18 +29,18 @@ export class LeonAuthService {
       where: { email: dto.email.toLowerCase() },
     });
 
-    if (!user) {
-      throw new UnauthorizedException('Invalid credentials');
+    // Always run bcrypt: against the stored hash, or against the dummy hash
+    // when the email is unknown (AUTH-6).
+    const isPasswordValid = await verifyPassword(
+      dto.password,
+      user?.password ?? null,
+    );
+
+    if (!user || !user.isActive || !isPasswordValid) {
+      throw new UnauthorizedException(LEON_INVALID_CREDENTIALS_MESSAGE);
     }
 
-    if (!user.isActive) {
-      throw new UnauthorizedException('User account is deactivated');
-    }
-
-    const isPasswordValid = await bcrypt.compare(dto.password, user.password);
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
+    await this.rehashPasswordIfNeeded(user.id, dto.password, user.password);
 
     const payload = {
       sub: user.id,
@@ -48,5 +60,30 @@ export class LeonAuthService {
         role: user.role,
       },
     };
+  }
+
+  /**
+   * AUTH-7 (A2): raise a legacy hash to the current cost on a successful
+   * login. A failure here never blocks the session the user just proved.
+   */
+  private async rehashPasswordIfNeeded(
+    userId: string,
+    password: string,
+    storedHash: string,
+  ): Promise<void> {
+    if (!needsPasswordRehash(storedHash)) {
+      return;
+    }
+    try {
+      const hashedPassword = await hashPassword(password);
+      await this.prisma.leonUser.update({
+        where: { id: userId },
+        data: { password: hashedPassword },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not rehash password for Leon user ${userId}: ${(error as Error).message}`,
+      );
+    }
   }
 }

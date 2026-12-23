@@ -13,7 +13,8 @@ export class CreateAdminUserDto {
 
   @ApiProperty({
     example: 'ClaveSegura123!',
-    description: 'Contraseña de acceso inicial (mínimo 6 caracteres)',
+    description:
+      'Contraseña de acceso inicial (mínimo 12 caracteres, máximo 72 bytes UTF-8)',
   })
   @IsString()
   password: string;

@@ -5,12 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import * as bcrypt from 'bcrypt';
 import { Role } from '@prisma/client';
 
 import { CreateAdminUserDto } from './dtos/create-user.dto';
 import { UpdateAdminUserDto } from './dtos/update-user.dto';
 import { ResetPasswordDto } from './dtos/reset-password.dto';
+import { hashPassword } from '../common/password/password-hashing';
+import { passwordPolicyError } from '../common/password/password-policy';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 
 @Injectable()
@@ -47,6 +48,11 @@ export class AdminService {
   }
 
   async createUser(dto: CreateAdminUserDto) {
+    const policyError = passwordPolicyError(dto.password, 'es');
+    if (policyError) {
+      throw new BadRequestException(policyError);
+    }
+
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email },
     });
@@ -55,7 +61,7 @@ export class AdminService {
       throw new ConflictException('El correo electrónico ya está registrado.');
     }
 
-    const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const hashedPassword = await hashPassword(dto.password);
 
     const user = await this.prisma.user.create({
       data: {
@@ -159,6 +165,11 @@ export class AdminService {
   }
 
   async resetPassword(userId: string, dto: ResetPasswordDto) {
+    const policyError = passwordPolicyError(dto.password, 'es');
+    if (policyError) {
+      throw new BadRequestException(policyError);
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
     });
@@ -167,7 +178,7 @@ export class AdminService {
       throw new NotFoundException('Usuario no encontrado.');
     }
 
-    const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const hashedPassword = await hashPassword(dto.password);
 
     await this.prisma.user.update({
       where: { id: userId },
@@ -190,12 +201,41 @@ export class AdminService {
       );
     }
 
+    // DB-9: deleting a user cascades every financial row (accounts, transactions,
+    // budgets, loans, goals, subscriptions, recurring incomes, categories and
+    // templates). Refuse while any of them exists; deactivation removes access.
     const user = await this.prisma.user.findUnique({
       where: { id: userIdToDelete },
+      select: {
+        id: true,
+        _count: {
+          select: {
+            accounts: true,
+            transactions: true,
+            budgets: true,
+            loans: true,
+            savingsGoals: true,
+            subscriptions: true,
+            recurringIncomes: true,
+            categories: true,
+            transactionTemplates: true,
+          },
+        },
+      },
     });
 
     if (!user) {
       throw new NotFoundException('Usuario no encontrado.');
+    }
+
+    const financialRows = Object.values(user._count).reduce(
+      (total, count) => total + count,
+      0,
+    );
+    if (financialRows > 0) {
+      throw new ConflictException(
+        'No se puede eliminar el usuario porque tiene datos financieros asociados. Desactívalo para retirar el acceso.',
+      );
     }
 
     await this.prisma.user.delete({

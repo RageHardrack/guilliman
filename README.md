@@ -153,7 +153,7 @@ Guilliman includes a native Discord Bot module and a webhook receiver for real-t
 - **`WorkflowEmbedBuilder`**: Builds color-coded rich embeds (green = success, red = failure, blue = in progress, orange = timeout/alert) with links to the repository, branch, truncated commit, and duration.
 - **`ReleaseEmbedBuilder`**: Builds rich embeds for release publications and changelog notes from `release` events.
 - **`GithubSignatureGuard`**: Validates HMAC-SHA256 signatures (`X-Hub-Signature-256`) in constant time (`crypto.timingSafeEqual`) over the exact raw request bytes. Without `GITHUB_WEBHOOK_SECRET` it rejects every request with 401, unless `GITHUB_WEBHOOK_ALLOW_UNSIGNED=true` outside production.
-- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels.
+- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels. Workflow and check events triggered by Dependabot are skipped instead of posted (see [Dependabot webhook filter](#dependabot-webhook-filter)).
 - **`WatchtowerTokenGuard`**: Requires the shared token in `X-Watchtower-Token` on `POST /api/v1/webhooks/watchtower`, compared with `crypto.timingSafeEqual` (length-safe) against `WATCHTOWER_WEBHOOK_SECRET`. When the variable is unset, empty or shorter than 32 characters the app still boots and logs one warning at boot naming the variable, but every request to the route answers 401 with a generic `Unauthorized` body. Watchtower sends the header through shoutrrr's generic `@X-Watchtower-Token=...` query parameter.
 
 ### Environment Variables
@@ -196,6 +196,10 @@ Generate the secret with `openssl rand -hex 32` (at least 32 characters, URL-saf
 3. **Content type**: `application/json`
 4. **Secret**: the same value configured in `GITHUB_WEBHOOK_SECRET`.
 5. **Events**: choose _Let me select individual events_ and tick **Workflow runs** and **Releases**.
+
+### Dependabot webhook filter
+
+Dependabot opens CI PRs on its own, so its notifications are not posted to Discord: a `workflow_run`, `check_run` or `check_suite` event whose `sender`, `actor` or `triggering_actor` login is `dependabot[bot]` – including a `github-actions[bot]` run triggered by Dependabot when the payload exposes `triggering_actor` – is ignored. The endpoint logs the skip at debug level and answers `200` with `{"status":"ignored","reason":"dependabot_triggered"}` without sending an embed. Human workflow runs, published `release` events (even if the sender is Dependabot) and Watchtower deployment notifications are unaffected.
 
 ---
 
@@ -380,6 +384,28 @@ Both login routes are limited per client IP and per normalized email (trimmed an
 A limited request answers `429` with a `Retry-After` header in seconds and the body `{"statusCode":429,"message":"Demasiados intentos de inicio de sesión. Inténtalo de nuevo en unos minutos.","error":"Too Many Requests"}`. It is rejected before the controller runs, so it performs no bcrypt comparison and no database read, and existing and unknown emails receive the same response. A successful login resets that email's failure counter.
 
 The limiter state is **in memory**: it fits the single Guilliman container, and every counter and lockout resets on restart. The client IP is resolved by Fastify with `trustProxy` restricted to `['loopback', 'uniquelocal']` (`src/common/http/fastify-adapter.ts`), so `X-Forwarded-For` is honoured only from nginx-proxy or another private/Docker-network peer and an internet client cannot spoof its address.
+
+### Authentication hardening: generic login failures and password policy
+
+Login responses and password handling are shared across Tique and Leon (`src/common/password/`):
+
+- **One generic 401 on login.** `POST /api/v1/auth/login` answers `401` with `{"statusCode":401,"message":"Credenciales inválidas.","error":"Unauthorized"}` for an unknown email, a wrong password and an inactive account alike; `POST /api/v1/leon/auth/login` answers the same body with `Invalid credentials`. The bcrypt comparison always runs: when the email does not exist it compares against a fixed dummy cost-12 hash built once per process, so timing does not reveal whether an account exists.
+- **Register conflict.** `POST /api/v1/auth/register` (JWT + `ADMIN`) answers `409` with `{"statusCode":409,"message":"No se pudo completar el registro.","error":"Conflict"}` when the email is taken, without confirming which email is registered.
+- **Password policy.** Every place that sets a password enforces a minimum of 12 characters and a maximum of 72 UTF-8 bytes (the bcrypt input limit): `POST /auth/register`, `POST /admin/users`, `PATCH /admin/users/:id/password`, `POST /leon/admin/users`, `PATCH /leon/admin/users/:id/password` and `scripts/create-user.ts`. Rejected input answers `400` with `{"statusCode":400,"message":"La contraseña debe tener al menos 12 caracteres."|"La contraseña no puede superar los 72 bytes UTF-8.","error":"Bad Request"}` on Tique-facing routes and `Password must be at least 12 characters long.` / `Password must not exceed 72 UTF-8 bytes.` on Leon routes, and changes nothing. The policy applies when a password is set, never on login: an existing user with a shorter password can still sign in.
+- **bcrypt cost 12 and rehash on login.** Every new hash uses bcrypt cost 12. On a successful login, if the stored hash has a lower cost it is recomputed with cost 12 and saved without bumping `tokenVersion`; a failed save is logged and the login still succeeds.
+- **Exchange-rate sync is ADMIN-only.** `POST /api/v1/exchange-rates/sync` requires `JwtAuthGuard` + `RolesGuard` with `@Roles(Role.ADMIN)`: a USER token answers `403`, no token `401`. The `GET` rate routes stay public.
+- **Hard delete refuses users with financial rows.** `DELETE /api/v1/admin/users/:id` answers `409` with `{"statusCode":409,"message":"No se puede eliminar el usuario porque tiene datos financieros asociados. Desactívalo para retirar el acceso.","error":"Conflict"}` when the user owns accounts, transactions, budgets, loans, savings goals, subscriptions, recurring incomes, categories or transaction templates, and deletes nothing. Deactivation (`PATCH` with `{"isActive": false}`) remains the way to remove access; deleting a user with no financial rows still works.
+
+### HTTP security headers and request body limits
+
+`@fastify/helmet` is registered in `src/common/security/configure-security-headers.ts` and applies to every API response:
+
+- **Headers.** Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
+- **Swagger UI.** With `SWAGGER_ENABLED=true` the docs routes receive a docs-scoped CSP (`default-src 'self'; … script-src 'self' 'unsafe-inline'`) instead of the strict JSON policy, so Swagger UI renders; every other route keeps the strict API CSP.
+- **HSTS.** Helmet's HSTS is disabled on purpose: nginx-proxy already sends `Strict-Transport-Security: max-age=31536000`, and the API must not emit a second, shorter value.
+- **Body limit.** Fastify is configured with an explicit 1 MiB `bodyLimit` for every route (MCP included); a larger body answers `413` before the handler runs.
+- **Malformed JSON.** A request with `Content-Type: application/json` and an invalid body answers `400` with `{"statusCode":400,"message":"Invalid JSON body","error":"Bad Request"}`. The GitHub, Twitch and Watchtower webhooks and the MCP route keep their raw or tolerant body handling and are exempt.
+- **Streaming feed.** `GET /api/v1/streaming/feed` authenticates only with `Authorization: Bearer ovft_…`; a `?token=` query string is not a credential, and a request carrying only that query answers `401`.
 
 ### User timezone (`GET /api/v1/auth/me`, `PATCH /api/v1/users/me`)
 
@@ -587,12 +613,18 @@ bun run prisma:migrate:deploy
 
 ### 4. Create or Update Family Users / Administrators (CLI)
 
-```bash
-bun run create:user <email> <password> [nombre]
+The password is **never an argument** (it would land in shell history, `ps` and CI logs). The script reads it from stdin: a hidden prompt when stdin is a terminal, or the first line of a pipe. An existing user is only updated with the explicit `--update` flag; running it again without `--update` exits non-zero and changes nothing. The same password policy (12 characters minimum, 72 UTF-8 bytes maximum) applies.
 
-# Example:
-bun run create:user daniel@lascar.pe miClaveSegura123 "Daniel Colmenares"
+```bash
+# Create a user from a hidden prompt (TTY):
+bun run create:user daniel@lascar.pe --name "Daniel Colmenares" --role ADMIN
+
+# Create or update from a pipe (`--update` required for an existing email):
+printf '%s\n' "$CLAVE" | bun run create:user daniel@lascar.pe --name "Daniel Colmenares" --role ADMIN
+printf '%s\n' "$CLAVE" | bun run create:user daniel@lascar.pe --update
 ```
+
+Flags: `--name <nombre>` (default `Usuario` on create, kept on update), `--role ADMIN|USER` (default `USER` on create, kept on update) and `--update` (required to change the password of an existing user).
 
 ### 5. Historical Rate Migration for VES Transactions (CLI)
 
@@ -652,9 +684,10 @@ Workflows live in [`.github/workflows/`](.github/workflows/): `ci.yml` (tests, m
 
 - **Pinned actions**: every `uses:` reference is pinned to a full commit SHA with the release tag as a trailing comment (`uses: actions/checkout@<40-hex> # v7.0.1`). Mutable major tags are never executed.
 - **Least privilege**: every workflow starts from `permissions: contents: read`. Only the `release` job elevates its token (`contents: write`, `packages: write`, `pull-requests: read`, `id-token: write`), and `release-check` adds `pull-requests: read` at job level.
-- **Dependabot**: [`.github/dependabot.yml`](.github/dependabot.yml) opens weekly PRs against `dev` for the `bun` ecosystem (running Bun ≥ 1.1.39 with `bun.lock`) and for `github-actions`, grouping minor and patch updates. Action bumps update the pinned SHA and its version comment together.
+- **Dependabot**: [`.github/dependabot.yml`](.github/dependabot.yml) opens monthly PRs against `dev` for the `bun` ecosystem (running Bun ≥ 1.1.39 with `bun.lock`) and for `github-actions`, with `open-pull-requests-limit: 3`. Major updates (`version-update:semver-major`) are ignored for both ecosystems, so each cycle opens at most one grouped PR for `github-actions` and one grouped minor-and-patch PR for `bun`. Action bumps update the pinned SHA and its version comment together.
 - **Secret scanning**: `ci.yml` runs the `gitleaks` CLI (v8.30.1, downloaded from the pinned GitHub release and verified against its SHA-256) over the PR range (`origin/<base>..HEAD`) or the pushed commit range, using [`.github/gitleaks.toml`](.github/gitleaks.toml), which allowlists `**/*.spec.ts`, `test/` fixtures and the throwaway PostgreSQL credentials of the CI service container. GitGuardian is configured with [`.gitguardian.yaml`](.gitguardian.yaml) and inline `# ggignore` markers in `ci.yml` for the same fixtures; no workflow is ignored as a whole.
 - **Audit gate**: `ci.yml` runs `bun audit --audit-level=critical`, so any critical advisory fails the build while the accepted residual high/moderate advisories from upstream exact pins do not.
+- **Schema drift check**: `ci.yml` replays the committed migrations into a dedicated `guilliman_shadow` database and runs `prisma migrate diff --from-migrations ./prisma/migrations --to-schema ./prisma/schema.prisma --exit-code`. The migration/migration engine database is `guilliman_ci` and the shadow database is created by a `createdb` step; Prisma rejects using the same database as both main and shadow (P3025), so the two URLs must point at distinct databases.
 - **Provenance, SBOM and signature**: the release image is pushed with `provenance: mode=max` and `sbom: true`, which attaches SLSA provenance and an SBOM to the image index, and then signed keyless with `cosign` by digest (`cosign sign --yes <image>@sha256:<digest>`). Keyless signing uses the workflow OIDC identity, so no long-lived key is stored.
 
 Verify a published image:

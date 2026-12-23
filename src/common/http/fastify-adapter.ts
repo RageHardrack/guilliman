@@ -1,5 +1,7 @@
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 
+import { enforceStrictJsonBodies } from './request-body-policy';
+
 /**
  * Proxy peers whose `X-Forwarded-For` header is trusted.
  *
@@ -11,8 +13,14 @@ import { FastifyAdapter } from '@nestjs/platform-fastify';
  */
 export const TRUSTED_PROXY_RANGES = ['loopback', 'uniquelocal'] as const;
 
+/** Explicit request body ceiling: 1 MiB for every Fastify route, MCP included. */
+export const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
+
 export function createFastifyAdapter(): FastifyAdapter {
-  return new FastifyAdapter({
+  const adapter = new FastifyAdapter({
     trustProxy: [...TRUSTED_PROXY_RANGES],
+    bodyLimit: DEFAULT_BODY_LIMIT_BYTES,
   });
+  enforceStrictJsonBodies(adapter);
+  return adapter;
 }

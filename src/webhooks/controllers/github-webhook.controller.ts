@@ -21,6 +21,35 @@ import type {
   WebhookProcessedResponse,
 } from '../types/github-webhook.types';
 
+const DEPENDABOT_LOGIN = 'dependabot[bot]';
+
+function readLogin(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null) {
+    return undefined;
+  }
+  const login = (value as Record<string, unknown>).login;
+  return typeof login === 'string' ? login : undefined;
+}
+
+function hasDependabotTrigger(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null) {
+    return false;
+  }
+  const record = payload as Record<string, unknown>;
+  const workflowRun =
+    typeof record.workflow_run === 'object' && record.workflow_run !== null
+      ? (record.workflow_run as Record<string, unknown>)
+      : undefined;
+
+  return [
+    readLogin(record.sender),
+    readLogin(record.actor),
+    readLogin(record.triggering_actor),
+    readLogin(workflowRun?.actor),
+    readLogin(workflowRun?.triggering_actor),
+  ].some((login) => login?.toLowerCase() === DEPENDABOT_LOGIN);
+}
+
 @ApiTags('Webhooks')
 @Controller('webhooks')
 export class GithubWebhookController {
@@ -48,6 +77,16 @@ export class GithubWebhookController {
     const channelId = this.configService.get<string>(
       'DISCORD_NOTIFICATIONS_CHANNEL_ID',
     );
+
+    const isWorkflowOrCheckEvent =
+      event === 'workflow_run' ||
+      event === 'check_run' ||
+      event === 'check_suite';
+
+    if (isWorkflowOrCheckEvent && hasDependabotTrigger(payload)) {
+      this.logger.debug(`Ignoring ${event} triggered by Dependabot`);
+      return { status: 'ignored', reason: 'dependabot_triggered' };
+    }
 
     if (event === 'release') {
       const releasePayload = payload as GitHubReleasePayload;

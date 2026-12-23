@@ -7,6 +7,7 @@ import { registerBodyParsers } from './body-parsers';
 import { configureCors } from './common/cors/configure-cors';
 import { createFastifyAdapter } from './common/http/fastify-adapter';
 import { configureValidation } from './common/validation/configure-validation';
+import { configureSecurityHeaders } from './common/security/configure-security-headers';
 import {
   mcpHttpRouteUrl,
   allowBodilessMethodsOnMcpRoute,
@@ -28,6 +29,7 @@ async function bootstrap() {
   );
 
   configureCors(app, process.env.CORS_ORIGINS);
+  configureSecurityHeaders(app, process.env);
   configureValidation(app);
   app.setGlobalPrefix(GLOBAL_PREFIX);
 

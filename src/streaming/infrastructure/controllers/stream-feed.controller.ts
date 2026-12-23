@@ -64,7 +64,7 @@ export class StreamFeedController {
   @UseGuards(OverlayFeedTokenGuard)
   @ApiOperation({
     summary:
-      'Feed SSE autenticado con token de overlay (Bearer ovft_… o ?token=)',
+      'Feed SSE autenticado con token de overlay (solo Authorization: Bearer ovft_…)',
   })
   @ApiResponse({ status: 200, description: 'text/event-stream' })
   @ApiResponse({

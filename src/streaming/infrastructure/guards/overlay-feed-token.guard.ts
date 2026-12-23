@@ -6,30 +6,28 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { OverlayFeedTokenService } from '../../application/services/overlay-feed-token.service';
 import { OverlayFeedTokenRecord } from '../../application/ports/overlay-feed-token.repository.port';
 import {
-  FeedRequest,
   applyFeedCorsAllowList,
   feedAllowedOrigins,
-  takeFeedQueryToken,
+  stripFeedQueryToken,
 } from '../services/stream-feed-request.hook';
 
-interface FeedGuardRequest extends Partial<FeedRequest> {
+interface FeedGuardRequest {
   headers?: Record<string, string | string[] | undefined>;
-  query?: Record<string, unknown>;
   overlayFeedToken?: OverlayFeedTokenRecord;
 }
 
 const BEARER = /^Bearer[ \t]+(\S+)[ \t]*$/i;
 
 /**
- * Authenticates the SSE feed (D6). A browser `EventSource` cannot send headers,
- * so the token arrives as `Authorization: Bearer ovft_…` (a non-browser client,
- * the overlay's Nitro proxy) **or** as `?token=ovft_…` (the documented
- * fallback, R11).
+ * Authenticates the SSE feed (D6) with `Authorization: Bearer ovft_…` only.
+ * A browser `EventSource` cannot send headers, so the overlay's Nitro proxy
+ * holds the token server-side and sends this header; the query-string carrier
+ * (`?token=`) was removed by AUTH-14 and a query token never authenticates.
  *
  * Every refusal is the same `401` body: missing, malformed, unknown or revoked.
  * The token is never logged, and the guard never reads the row's hash back.
@@ -43,8 +41,8 @@ export class OverlayFeedTokenGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<FeedGuardRequest>();
-    // A1: strip the query token before anything downstream can log the URL.
-    takeFeedQueryToken(request as FeedRequest);
+    // A1: strip any query token from the URL so nothing downstream can log it.
+    stripFeedQueryToken(context.switchToHttp().getRequest<FastifyRequest>());
     // A2: the allow-list wins over the global CORS, refusals included.
     applyFeedCorsAllowList(
       context.switchToHttp().getResponse<FastifyReply>(),
@@ -53,17 +51,8 @@ export class OverlayFeedTokenGuard implements CanActivate {
     );
     const header = this.header(request, 'authorization');
     const bearer = header === undefined ? null : BEARER.exec(header);
-    // The request hook strips `?token=` from the URL (A1) and hands the value
-    // over here, so nothing downstream can log it.
-    const query =
-      (request as { overlayFeedQueryToken?: string }).overlayFeedQueryToken ??
-      request.query?.token;
     const raw =
-      bearer !== null && bearer[1] !== undefined
-        ? bearer[1]
-        : typeof query === 'string'
-          ? query
-          : undefined;
+      bearer !== null && bearer[1] !== undefined ? bearer[1] : undefined;
     const verified = raw === undefined ? null : await this.tokens.verify(raw);
     if (verified === null) {
       throw new UnauthorizedException({

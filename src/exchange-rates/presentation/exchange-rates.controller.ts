@@ -13,6 +13,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import { Role } from '@prisma/client';
+
+import { Roles } from '../../auth/roles.decorator';
+import { RolesGuard } from '../../auth/roles.guard';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { GetExchangeRatesUseCase } from '../application/use-cases/get-exchange-rates.use-case';
 import { SyncOfficialRatesUseCase } from '../application/use-cases/sync-official-rates.use-case';
@@ -41,15 +45,18 @@ export class ExchangeRatesController {
 
   @Post('sync')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({
     summary:
       'Sincronizar manualmente las tasas con fuentes oficiales (SUNAT y BCV)',
     description:
-      'Dispara la consulta directa a las fuentes oficiales y actualiza la base de datos.',
+      'Dispara la consulta directa a las fuentes oficiales y actualiza la base de datos. Requiere rol ADMIN.',
   })
   @ApiResponse({ status: 200, description: 'Sincronización completada.' })
+  @ApiResponse({ status: 401, description: 'No autorizado' })
+  @ApiResponse({ status: 403, description: 'Requiere rol ADMIN' })
   async syncRates() {
     return this.syncOfficialRatesUseCase.execute();
   }

@@ -13,6 +13,7 @@ describe('Account Domain Entity', () => {
       balance: 1500.5,
       currency: 'USD',
       paymentDueDay: 10,
+      sortOrder: 3,
       createdAt: now,
       updatedAt: now,
     });
@@ -24,6 +25,7 @@ describe('Account Domain Entity', () => {
     expect(account.balance).toBe(1500.5);
     expect(account.currency).toBe('USD');
     expect(account.paymentDueDay).toBe(10);
+    expect(account.sortOrder).toBe(3);
     expect(account.createdAt).toBe(now);
     expect(account.updatedAt).toBe(now);
   });
@@ -38,6 +40,7 @@ describe('Account Domain Entity', () => {
       balance: 200,
       currency: 'USD',
       paymentDueDay: 10,
+      sortOrder: 2,
       createdAt: now,
       updatedAt: now,
     };
@@ -55,11 +58,13 @@ describe('Account Domain Entity', () => {
       type: 'CREDIT_CARD',
       balance: 0,
       currency: 'PEN',
+      sortOrder: 0,
       createdAt: now,
       updatedAt: now,
     });
 
     expect(account.paymentDueDay).toBeNull();
+    expect(account.sortOrder).toBe(0);
     expect(account.toJSON().paymentDueDay).toBeNull();
   });
 });

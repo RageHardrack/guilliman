@@ -1,4 +1,4 @@
-import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import { describe, expect, it, beforeEach, vi } from 'vitest';
@@ -15,6 +15,7 @@ const mockAccount = new Account({
   type: 'CHECKING',
   balance: 1000,
   currency: 'PEN',
+  sortOrder: 0,
   createdAt: new Date(),
   updatedAt: new Date(),
 });
@@ -48,6 +49,7 @@ describe('AccountsController', () => {
         account: reconciledAccount,
         discrepancy: 50,
       }),
+      reorder: vi.fn().mockResolvedValue([mockAccount]),
     };
 
     controller = new AccountsController(repository);
@@ -246,6 +248,54 @@ describe('AccountsController', () => {
     });
   });
 
+  describe('S4 — reorder endpoint', () => {
+    it('reorders with the token userId and returns the accounts in the new order', async () => {
+      const reorderedAccounts = [
+        new Account({
+          ...mockAccount.toJSON(),
+          id: 'acc-2',
+          name: 'Segunda',
+          sortOrder: 0,
+        }),
+        new Account({
+          ...mockAccount.toJSON(),
+          id: 'acc-1',
+          name: 'Primera',
+          sortOrder: 1,
+        }),
+      ];
+      repository.reorder = vi.fn().mockResolvedValue(reorderedAccounts);
+
+      const result = await controller.reorder(
+        { userId: 'token-user' },
+        { accountIds: ['acc-2', 'acc-1'] },
+      );
+
+      expect(repository.reorder).toHaveBeenCalledWith('token-user', [
+        'acc-2',
+        'acc-1',
+      ]);
+      expect(result.map((account) => account.id)).toEqual(['acc-2', 'acc-1']);
+      expect(result.map((account) => account.sortOrder)).toEqual([0, 1]);
+    });
+
+    it('is a static order route so it is not swallowed by :id', () => {
+      expect(
+        Reflect.getMetadata(PATH_METADATA, AccountsController.prototype.reorder),
+      ).toBe('order');
+    });
+
+    it('propagates the 400 when the account set is invalid', async () => {
+      repository.reorder = vi
+        .fn()
+        .mockRejectedValue(new BadRequestException('invalid set'));
+
+      await expect(
+        controller.reorder({ userId: 'token-user' }, { accountIds: [] }),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
   describe('response contract preserved', () => {
     it('GET :id returns the account JSON shape', async () => {
       const result = await controller.findById('acc-1', {
@@ -260,6 +310,7 @@ describe('AccountsController', () => {
         balance: 1000,
         currency: 'PEN',
         paymentDueDay: null,
+        sortOrder: 0,
         createdAt: mockAccount.createdAt,
         updatedAt: mockAccount.updatedAt,
       });

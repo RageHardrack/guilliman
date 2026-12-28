@@ -12,6 +12,11 @@ import { configureValidation } from '../common/validation/configure-validation';
 import { GithubWebhookController } from './controllers/github-webhook.controller';
 import { WatchtowerWebhookController } from './controllers/watchtower-webhook.controller';
 import { DiscordNotificationService } from '../discord/services/discord-notification.service';
+import { AnnounceReleaseUseCase } from '../releases/application/use-cases/announce-release.use-case';
+import { AnnouncedReleaseStore } from '../releases/application/ports/announced-release.store.port';
+import { ReleaseNotifier } from '../releases/application/ports/release-notifier.port';
+import { DiscordReleaseNotifier } from '../releases/infrastructure/adapters/discord-release.notifier';
+import { InMemoryAnnouncedReleaseStore } from '../../test/helpers/fake-announced-release.store';
 import { IngestStreamEventUseCase } from '../streaming/application/use-cases/ingest-stream-event.use-case';
 import { TwitchWebhookController } from '../streaming/infrastructure/controllers/twitch-webhook.controller';
 import { TwitchEventSubSignatureGuard } from '../streaming/infrastructure/guards/twitch-eventsub-signature.guard';
@@ -64,6 +69,12 @@ describe('AUTH-12 raw and tolerant webhook bodies keep their behavior', () => {
           },
         },
         { provide: DiscordNotificationService, useValue: { sendEmbed } },
+        {
+          provide: AnnouncedReleaseStore,
+          useValue: new InMemoryAnnouncedReleaseStore(),
+        },
+        { provide: ReleaseNotifier, useClass: DiscordReleaseNotifier },
+        AnnounceReleaseUseCase,
       ],
     }).compile();
     app = await ready(moduleRef);

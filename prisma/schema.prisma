@@ -558,3 +558,18 @@ model OverlayFeedToken {
 
   @@map("overlay_feed_tokens")
 }
+
+/**
+ * One release announcement marker (S1, S2): the unique (repository, tag) row
+ * claimed before sending a Discord embed so the webhook and the startup check
+ * never announce the same release twice.
+ */
+model AnnouncedRelease {
+  id          String   @id @default(uuid())
+  repository  String
+  tag         String
+  announcedAt DateTime @default(now())
+
+  @@unique([repository, tag])
+  @@map("announced_releases")
+}

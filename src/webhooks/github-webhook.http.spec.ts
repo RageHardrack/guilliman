@@ -12,6 +12,11 @@ import { GithubSignatureGuard } from './guards/github-signature.guard';
 import { configureValidation } from '../common/validation/configure-validation';
 import { GithubWebhookController } from './controllers/github-webhook.controller';
 import { DiscordNotificationService } from '../discord/services/discord-notification.service';
+import { AnnounceReleaseUseCase } from '../releases/application/use-cases/announce-release.use-case';
+import { AnnouncedReleaseStore } from '../releases/application/ports/announced-release.store.port';
+import { ReleaseNotifier } from '../releases/application/ports/release-notifier.port';
+import { DiscordReleaseNotifier } from '../releases/infrastructure/adapters/discord-release.notifier';
+import { InMemoryAnnouncedReleaseStore } from '../../test/helpers/fake-announced-release.store';
 
 const SECRET = 'github-webhook-test-secret';
 const CHANNEL_ID = '123456789012345678';
@@ -150,6 +155,12 @@ async function bootApp(): Promise<BootedApp> {
         provide: DiscordNotificationService,
         useValue: { sendEmbed },
       },
+      {
+        provide: AnnouncedReleaseStore,
+        useValue: new InMemoryAnnouncedReleaseStore(),
+      },
+      { provide: ReleaseNotifier, useClass: DiscordReleaseNotifier },
+      AnnounceReleaseUseCase,
     ],
   }).compile();
 
@@ -373,6 +384,23 @@ describe('POST /api/v1/webhooks/github Dependabot filter', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: 'processed' });
+    expect(booted.sendEmbed).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers already_announced on a second identical published release delivery without sending again', async () => {
+    const booted = await bootApp();
+    app = booted.app;
+
+    const first = await postWebhook(app, 'release', releasePayload());
+    const second = await postWebhook(app, 'release', releasePayload());
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ status: 'processed' });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual({
+      status: 'ignored',
+      reason: 'already_announced',
+    });
     expect(booted.sendEmbed).toHaveBeenCalledTimes(1);
   });
 });

@@ -31,6 +31,7 @@ function workflowRunPayload(
     actorLogin?: string;
     triggeringActorLogin?: string;
     topLevelTriggeringActorLogin?: string;
+    headBranch?: string;
   } = {},
 ): Record<string, unknown> {
   const senderLogin = overrides.senderLogin ?? 'octocat';
@@ -48,7 +49,7 @@ function workflowRunPayload(
       id: 987654321,
       name: 'CI Pipeline',
       node_id: 'node_1',
-      head_branch: 'dependabot/bun/prisma-7.x',
+      head_branch: overrides.headBranch ?? 'dependabot/bun/prisma-7.x',
       head_sha: '1234567890abcdef',
       path: '.github/workflows/ci.yml',
       display_title: 'ci: bump prisma',
@@ -299,7 +300,7 @@ describe('POST /api/v1/webhooks/github Dependabot filter', () => {
     const response = await postWebhook(
       app,
       'workflow_run',
-      workflowRunPayload({ senderLogin: 'octocat' }),
+      workflowRunPayload({ senderLogin: 'octocat', headBranch: 'main' }),
     );
 
     expect(response.statusCode).toBe(200);
@@ -308,6 +309,24 @@ describe('POST /api/v1/webhooks/github Dependabot filter', () => {
     expect(booted.sendEmbed).toHaveBeenCalledWith(
       expect.objectContaining({ channelId: CHANNEL_ID }),
     );
+  });
+
+  it('ignores a completed human workflow_run on a non-main branch without sending an embed', async () => {
+    const booted = await bootApp();
+    app = booted.app;
+
+    const response = await postWebhook(
+      app,
+      'workflow_run',
+      workflowRunPayload({ senderLogin: 'octocat', headBranch: 'dev' }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      status: 'ignored',
+      reason: 'non_main_branch',
+    });
+    expect(booted.sendEmbed).not.toHaveBeenCalled();
   });
 
   it('keeps ignoring a check_run from a human sender as an unhandled event', async () => {

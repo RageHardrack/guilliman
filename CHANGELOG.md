@@ -26,6 +26,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- **webhooks**: Discord workflow notifications are sent only for runs on `main`; runs on `dev`, feature, hotfix and pull request branches are ignored. Release changelog embeds are unchanged.
 - **ci**: Dependabot now opens at most 3 PRs per ecosystem against `dev`, on a monthly schedule, ignoring semver-major updates, with a single grouped PR for `github-actions` and a single grouped minor-and-patch PR for `bun` (T13).
 
 ### Fixed

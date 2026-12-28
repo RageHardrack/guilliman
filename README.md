@@ -153,7 +153,7 @@ Guilliman includes a native Discord Bot module and a webhook receiver for real-t
 - **`WorkflowEmbedBuilder`**: Builds color-coded rich embeds (green = success, red = failure, blue = in progress, orange = timeout/alert) with links to the repository, branch, truncated commit, and duration.
 - **`ReleaseEmbedBuilder`**: Builds rich embeds for release publications and changelog notes from `release` events.
 - **`GithubSignatureGuard`**: Validates HMAC-SHA256 signatures (`X-Hub-Signature-256`) in constant time (`crypto.timingSafeEqual`) over the exact raw request bytes. Without `GITHUB_WEBHOOK_SECRET` it rejects every request with 401, unless `GITHUB_WEBHOOK_ALLOW_UNSIGNED=true` outside production.
-- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels. Workflow and check events triggered by Dependabot are skipped instead of posted (see [Dependabot webhook filter](#dependabot-webhook-filter)).
+- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels. Workflow notifications are posted only for completed runs on `main`; runs on `dev`, feature, hotfix and pull request branches are ignored (`reason: non_main_branch`). Workflow and check events triggered by Dependabot are skipped instead of posted (see [Dependabot webhook filter](#dependabot-webhook-filter)).
 - **`WatchtowerTokenGuard`**: Requires the shared token in `X-Watchtower-Token` on `POST /api/v1/webhooks/watchtower`, compared with `crypto.timingSafeEqual` (length-safe) against `WATCHTOWER_WEBHOOK_SECRET`. When the variable is unset, empty or shorter than 32 characters the app still boots and logs one warning at boot naming the variable, but every request to the route answers 401 with a generic `Unauthorized` body. Watchtower sends the header through shoutrrr's generic `@X-Watchtower-Token=...` query parameter.
 
 ### Environment Variables
@@ -200,6 +200,10 @@ Generate the secret with `openssl rand -hex 32` (at least 32 characters, URL-saf
 ### Dependabot webhook filter
 
 Dependabot opens CI PRs on its own, so its notifications are not posted to Discord: a `workflow_run`, `check_run` or `check_suite` event whose `sender`, `actor` or `triggering_actor` login is `dependabot[bot]` – including a `github-actions[bot]` run triggered by Dependabot when the payload exposes `triggering_actor` – is ignored. The endpoint logs the skip at debug level and answers `200` with `{"status":"ignored","reason":"dependabot_triggered"}` without sending an embed. Human workflow runs, published `release` events (even if the sender is Dependabot) and Watchtower deployment notifications are unaffected.
+
+### Main-branch workflow filter
+
+Workflow notifications are reserved for production (`main`). A completed `workflow_run` whose `workflow_run.head_branch` is not exactly `main` – including `dev`, feature, hotfix and pull request branches, and payloads with a missing or non-string `head_branch` – answers `200` with `{"status":"ignored","reason":"non_main_branch"}` and sends no embed. Published `release` events are unchanged.
 
 ---
 

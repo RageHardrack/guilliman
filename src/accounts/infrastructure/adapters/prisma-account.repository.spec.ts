@@ -28,7 +28,12 @@ interface TxDouble {
         select?: { id: true };
       }) => Promise<Array<{ id: string }>>
     >;
-    update: ReturnType<typeof vi.fn>;
+    update: Mock<
+      (args: {
+        where: { id: string };
+        data: { sortOrder: number };
+      }) => Promise<typeof row>
+    >;
   };
   transaction: {
     create: ReturnType<typeof vi.fn>;
@@ -150,9 +155,7 @@ describe('PrismaAccountRepository', () => {
         type: 'CREDIT_CARD',
       });
 
-      const created = prisma.account.create.mock.calls[0][0] as {
-        data: Record<string, unknown>;
-      };
+      const created = prisma.account.create.mock.calls[0][0];
       expect(created.data).not.toHaveProperty('paymentDueDay');
       expect(account.paymentDueDay).toBeNull();
       expect(account.toJSON().paymentDueDay).toBeNull();
@@ -215,13 +218,11 @@ describe('PrismaAccountRepository', () => {
         { id: 'acc-2' },
         { id: 'acc-3' },
       ]);
-      tx.account.update.mockImplementation(
-        async (args: { where: { id: string }; data: { sortOrder: number } }) => ({
-          ...row,
-          id: args.where.id,
-          sortOrder: args.data.sortOrder,
-        }),
-      );
+      tx.account.update.mockImplementation(async (args) => ({
+        ...row,
+        id: args.where.id,
+        sortOrder: args.data.sortOrder,
+      }));
 
       const result = await repository.reorder('user-1', [
         'acc-3',

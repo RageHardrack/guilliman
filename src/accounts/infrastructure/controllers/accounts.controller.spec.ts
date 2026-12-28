@@ -1,5 +1,5 @@
-import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 
@@ -281,7 +281,10 @@ describe('AccountsController', () => {
 
     it('is a static order route so it is not swallowed by :id', () => {
       expect(
-        Reflect.getMetadata(PATH_METADATA, AccountsController.prototype.reorder),
+        Reflect.getMetadata(
+          PATH_METADATA,
+          AccountsController.prototype.reorder,
+        ),
       ).toBe('order');
     });
 

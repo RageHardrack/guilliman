@@ -7,8 +7,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Account } from '../../domain/account.entity';
-import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { AccountsController } from './accounts.controller';
+import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { configureValidation } from '../../../common/validation/configure-validation';
 import { AccountRepositoryPort } from '../../application/ports/account.repository.port';
 

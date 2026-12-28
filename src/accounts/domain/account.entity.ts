@@ -9,6 +9,7 @@ export interface AccountProps {
   balance: number;
   currency: string;
   paymentDueDay?: number | null;
+  sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,6 +37,9 @@ export class Account {
   }
   get paymentDueDay(): number | null {
     return this.props.paymentDueDay ?? null;
+  }
+  get sortOrder(): number {
+    return this.props.sortOrder;
   }
   get createdAt(): Date {
     return this.props.createdAt;

@@ -20,6 +20,7 @@ import { NotionModule } from './notion/notion.module';
 import { BudgetsModule } from './budgets/budgets.module';
 import { DiscordModule } from './discord/discord.module';
 import { AccountsModule } from './accounts/accounts.module';
+import { ReleasesModule } from './releases/releases.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { StreamingModule } from './streaming/streaming.module';
@@ -63,6 +64,7 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     LinksModule,
     McpModule,
     DiscordModule,
+    ReleasesModule,
     WebhooksModule,
     StreamingModule,
     HealthModule,

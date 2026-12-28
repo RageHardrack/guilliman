@@ -153,7 +153,8 @@ Guilliman includes a native Discord Bot module and a webhook receiver for real-t
 - **`WorkflowEmbedBuilder`**: Builds color-coded rich embeds (green = success, red = failure, blue = in progress, orange = timeout/alert) with links to the repository, branch, truncated commit, and duration.
 - **`ReleaseEmbedBuilder`**: Builds rich embeds for release publications and changelog notes from `release` events.
 - **`GithubSignatureGuard`**: Validates HMAC-SHA256 signatures (`X-Hub-Signature-256`) in constant time (`crypto.timingSafeEqual`) over the exact raw request bytes. Without `GITHUB_WEBHOOK_SECRET` it rejects every request with 401, unless `GITHUB_WEBHOOK_ALLOW_UNSIGNED=true` outside production.
-- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels. Workflow notifications are posted only for completed runs on `main`; runs on `dev`, feature, hotfix and pull request branches are ignored (`reason: non_main_branch`). Workflow and check events triggered by Dependabot are skipped instead of posted (see [Dependabot webhook filter](#dependabot-webhook-filter)).
+- **`GithubWebhookController`**: `POST /api/v1/webhooks/github` endpoint that handles `workflow_run` and `release` events and delegates them to the corresponding Discord channels. Workflow notifications are posted only for completed runs on `main`; runs on `dev`, feature, hotfix and pull request branches are ignored (`reason: non_main_branch`). Workflow and check events triggered by Dependabot are skipped instead of posted (see [Dependabot webhook filter](#dependabot-webhook-filter)). Published releases are claimed once per `(repository, tag)`: an already-announced release answers `200` `{"status":"ignored","reason":"already_announced"}` without sending (see [Release changelog announcements](#release-changelog-announcements)).
+- **`AnnounceReleaseUseCase` / `ReleaseStartupCheckService`**: Claim the `(repository, tag)` marker before sending a release embed, so the GitHub webhook and Guilliman's own startup check never announce the same release twice. The startup check re-announces a fresh own release missed because Watchtower restarted the container during the webhook (see [Release changelog announcements](#release-changelog-announcements)).
 - **`WatchtowerTokenGuard`**: Requires the shared token in `X-Watchtower-Token` on `POST /api/v1/webhooks/watchtower`, compared with `crypto.timingSafeEqual` (length-safe) against `WATCHTOWER_WEBHOOK_SECRET`. When the variable is unset, empty or shorter than 32 characters the app still boots and logs one warning at boot naming the variable, but every request to the route answers 401 with a generic `Unauthorized` body. Watchtower sends the header through shoutrrr's generic `@X-Watchtower-Token=...` query parameter.
 
 ### Environment Variables
@@ -162,6 +163,7 @@ Guilliman includes a native Discord Bot module and a webhook receiver for real-t
 DISCORD_BOT_TOKEN="tu_discord_bot_token"
 DISCORD_NOTIFICATIONS_CHANNEL_ID="tu_canal_discord_id"
 DISCORD_CHANGELOG_CHANNEL_ID="tu_canal_changelog_discord_id" # Optional: dedicated channel for releases; when unset, falls back to DISCORD_NOTIFICATIONS_CHANNEL_ID
+RELEASE_NOTICE_STARTUP_CHECK="true" # Optional: exact "false" disables the startup check of Guilliman's own latest release
 GITHUB_WEBHOOK_SECRET="tu_github_webhook_secret"
 GITHUB_WEBHOOK_ALLOW_UNSIGNED="false" # Local development only: "true" accepts unsigned webhooks when the secret is unset; ignored in production
 WATCHTOWER_WEBHOOK_SECRET="tu_watchtower_webhook_secret" # At least 32 characters; sent by Watchtower as X-Watchtower-Token. Generate with: openssl rand -hex 32
@@ -196,6 +198,29 @@ Generate the secret with `openssl rand -hex 32` (at least 32 characters, URL-saf
 3. **Content type**: `application/json`
 4. **Secret**: the same value configured in `GITHUB_WEBHOOK_SECRET`.
 5. **Events**: choose _Let me select individual events_ and tick **Workflow runs** and **Releases**.
+
+### Release changelog announcements
+
+The release flow is **GitHub Release -> Guilliman -> Discord**. Merging a release PR publishes the
+GHCR image and the GitHub Release; GitHub sends the `release`/`published` webhook, and Guilliman
+posts the changelog embed to `DISCORD_CHANGELOG_CHANNEL_ID` (falling back to
+`DISCORD_NOTIFICATIONS_CHANNEL_ID`). Watchtower can restart Guilliman in that same window, so the
+announcement is idempotent and self-healing:
+
+- **Claim marker.** Before sending, Guilliman claims `(repository, tag)` by inserting the unique row
+  in `announced_releases` (additive migration `prisma/migrations/3_announced_releases`, applied by
+  the startup `prisma migrate deploy`). If the marker already exists (Prisma unique violation), no
+  embed is sent; the webhook answers `200` `{"status":"ignored","reason":"already_announced"}`.
+- **Failed sends release the claim.** If the Discord send returns false or throws, the marker is
+  deleted so the next webhook retry or startup pass can publish it.
+- **Startup check.** After the HTTP server is listening, without blocking boot, Guilliman fetches
+  `GET https://api.github.com/repos/RageHardrack/guilliman/releases/latest` without a token (public
+  repository, 10 s timeout). When the release is not draft or prerelease, was published within the
+  last 24 h and is not announced yet, it builds the same `ReleaseEmbedBuilder` embed as the webhook
+  and sends it through the same claim. Network, HTTP (403/404), JSON, timeout and Discord errors are
+  logged and never crash the app; with no changelog channel configured it does nothing and makes no
+  fetch. Set `RELEASE_NOTICE_STARTUP_CHECK=false` to disable it (unit tests set it to `false`). No
+  environment variable is required for this flow.
 
 ### Dependabot webhook filter
 
@@ -334,6 +359,7 @@ src/
 ├── leon/               # Isolated Leon bounded context (auth, admin, rosters, catalog)
 ├── notion/             # Notion integration (CMS) and Languages resolution (i18n)
 ├── discord/            # Discord bot (Gateway client, embed builders, dispatching)
+├── releases/           # Idempotent release announcements (claim marker, GitHub startup check)
 ├── webhooks/           # External integration webhooks (GitHub CI/CD, Watchtower)
 ├── blog/               # Public blog endpoints with language filtering (?lang=es|en)
 ├── portfolio/          # Projects and skills with language filtering (?lang=es|en)

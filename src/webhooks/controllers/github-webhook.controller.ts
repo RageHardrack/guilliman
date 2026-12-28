@@ -22,6 +22,21 @@ import type {
 } from '../types/github-webhook.types';
 
 const DEPENDABOT_LOGIN = 'dependabot[bot]';
+const MAIN_BRANCH = 'main';
+
+function readWorkflowRunHeadBranch(payload: unknown): string | undefined {
+  if (typeof payload !== 'object' || payload === null) {
+    return undefined;
+  }
+  const record = payload as Record<string, unknown>;
+  const workflowRun =
+    typeof record.workflow_run === 'object' && record.workflow_run !== null
+      ? (record.workflow_run as Record<string, unknown>)
+      : undefined;
+  const headBranch = workflowRun?.head_branch;
+
+  return typeof headBranch === 'string' ? headBranch : undefined;
+}
 
 function readLogin(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null) {
@@ -139,6 +154,14 @@ export class GithubWebhookController {
           `Ignoring workflow_run with action: ${workflowPayload.action}`,
         );
         return { status: 'ignored', action: workflowPayload.action };
+      }
+
+      const headBranch = readWorkflowRunHeadBranch(workflowPayload);
+      if (headBranch !== MAIN_BRANCH) {
+        this.logger.debug(
+          `Ignoring workflow_run on branch: ${headBranch ?? 'unknown'}`,
+        );
+        return { status: 'ignored', reason: 'non_main_branch' };
       }
 
       if (!channelId) {

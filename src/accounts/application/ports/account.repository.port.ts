@@ -26,6 +26,7 @@ export abstract class AccountRepositoryPort {
     data: Partial<Omit<CreateAccountData, 'userId'>>,
   ): Promise<Account>;
   abstract delete(id: string, userId: string): Promise<boolean>;
+  abstract reorder(userId: string, accountIds: string[]): Promise<Account[]>;
   abstract reconcile(
     id: string,
     userId: string,

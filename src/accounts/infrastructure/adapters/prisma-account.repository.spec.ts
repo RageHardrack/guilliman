@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 import { describe, expect, it, beforeEach, vi, type Mock } from 'vitest';
 
@@ -14,6 +14,7 @@ const row = {
   balance: 1000,
   currency: 'PEN',
   paymentDueDay: null as number | null,
+  sortOrder: 0,
   createdAt: new Date('2026-11-01T00:00:00.000Z'),
   updatedAt: new Date('2026-11-01T00:00:00.000Z'),
 };
@@ -21,7 +22,18 @@ const row = {
 interface TxDouble {
   account: {
     findFirst: ReturnType<typeof vi.fn>;
-    update: ReturnType<typeof vi.fn>;
+    findMany: Mock<
+      (args: {
+        where: { userId: string };
+        select?: { id: true };
+      }) => Promise<Array<{ id: string }>>
+    >;
+    update: Mock<
+      (args: {
+        where: { id: string };
+        data: { sortOrder: number };
+      }) => Promise<typeof row>
+    >;
   };
   transaction: {
     create: ReturnType<typeof vi.fn>;
@@ -40,7 +52,8 @@ interface AccountDelegateDouble {
   findMany: Mock<
     (args: {
       where: { userId: string };
-      orderBy: { createdAt: string };
+      orderBy: Record<string, string> | Record<string, string>[];
+      select?: Record<string, unknown>;
     }) => Promise<(typeof row)[]>
   >;
   update: Mock<
@@ -67,7 +80,11 @@ describe('PrismaAccountRepository', () => {
 
   beforeEach(() => {
     tx = {
-      account: { findFirst: vi.fn(), update: vi.fn() },
+      account: {
+        findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+        update: vi.fn(),
+      },
       transaction: { create: vi.fn() },
     };
     prisma = {
@@ -103,6 +120,7 @@ describe('PrismaAccountRepository', () => {
           type: 'CHECKING',
           balance: 1000,
           currency: 'PEN',
+          sortOrder: 1,
         },
       });
       expect(account).toBeInstanceOf(Account);
@@ -137,12 +155,162 @@ describe('PrismaAccountRepository', () => {
         type: 'CREDIT_CARD',
       });
 
-      const created = prisma.account.create.mock.calls[0][0] as {
-        data: Record<string, unknown>;
-      };
+      const created = prisma.account.create.mock.calls[0][0];
       expect(created.data).not.toHaveProperty('paymentDueDay');
       expect(account.paymentDueDay).toBeNull();
       expect(account.toJSON().paymentDueDay).toBeNull();
+    });
+  });
+
+  describe('S5 — a new account is appended at the end', () => {
+    it('assigns max(sortOrder of the user) + 1', async () => {
+      prisma.account.findFirst.mockResolvedValue({ ...row, sortOrder: 4 });
+      prisma.account.create.mockImplementation(
+        async (args: { data: Record<string, unknown> }) => ({
+          ...row,
+          ...args.data,
+        }),
+      );
+
+      const account = await repository.create({
+        userId: 'user-1',
+        name: 'Nueva Cuenta',
+        type: 'SAVINGS',
+      });
+
+      expect(prisma.account.findFirst).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        orderBy: { sortOrder: 'desc' },
+        select: { sortOrder: true },
+      });
+      expect(prisma.account.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ sortOrder: 5 }),
+      });
+      expect(account.sortOrder).toBe(5);
+    });
+
+    it('assigns 0 when the user has no accounts', async () => {
+      prisma.account.findFirst.mockResolvedValue(null);
+      prisma.account.create.mockImplementation(
+        async (args: { data: Record<string, unknown> }) => ({
+          ...row,
+          ...args.data,
+        }),
+      );
+
+      const account = await repository.create({
+        userId: 'user-1',
+        name: 'Primera Cuenta',
+        type: 'CHECKING',
+      });
+
+      expect(prisma.account.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ sortOrder: 0 }),
+      });
+      expect(account.sortOrder).toBe(0);
+    });
+  });
+
+  describe('S4 — reorder in a single transaction', () => {
+    it('assigns sortOrder = index and returns the accounts in the new order', async () => {
+      tx.account.findMany.mockResolvedValue([
+        { id: 'acc-1' },
+        { id: 'acc-2' },
+        { id: 'acc-3' },
+      ]);
+      tx.account.update.mockImplementation(async (args) => ({
+        ...row,
+        id: args.where.id,
+        sortOrder: args.data.sortOrder,
+      }));
+
+      const result = await repository.reorder('user-1', [
+        'acc-3',
+        'acc-1',
+        'acc-2',
+      ]);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.account.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1' },
+        select: { id: true },
+      });
+      expect(tx.account.update).toHaveBeenNthCalledWith(1, {
+        where: { id: 'acc-3' },
+        data: { sortOrder: 0 },
+      });
+      expect(tx.account.update).toHaveBeenNthCalledWith(2, {
+        where: { id: 'acc-1' },
+        data: { sortOrder: 1 },
+      });
+      expect(tx.account.update).toHaveBeenNthCalledWith(3, {
+        where: { id: 'acc-2' },
+        data: { sortOrder: 2 },
+      });
+      expect(result.map((account) => account.id)).toEqual([
+        'acc-3',
+        'acc-1',
+        'acc-2',
+      ]);
+      expect(result.map((account) => account.sortOrder)).toEqual([0, 1, 2]);
+    });
+
+    it('rejects duplicates with 400 and updates no sortOrder', async () => {
+      tx.account.findMany.mockResolvedValue([{ id: 'acc-1' }, { id: 'acc-2' }]);
+
+      await expect(
+        repository.reorder('user-1', ['acc-1', 'acc-1', 'acc-2']),
+      ).rejects.toThrow(BadRequestException);
+      expect(tx.account.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing account with 400 and updates no sortOrder', async () => {
+      tx.account.findMany.mockResolvedValue([
+        { id: 'acc-1' },
+        { id: 'acc-2' },
+        { id: 'acc-3' },
+      ]);
+
+      await expect(
+        repository.reorder('user-1', ['acc-1', 'acc-2']),
+      ).rejects.toThrow(BadRequestException);
+      expect(tx.account.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a foreign id with 400 and updates no sortOrder', async () => {
+      tx.account.findMany.mockResolvedValue([{ id: 'acc-1' }, { id: 'acc-2' }]);
+
+      await expect(
+        repository.reorder('user-1', ['acc-1', 'acc-foreign']),
+      ).rejects.toThrow(BadRequestException);
+      expect(tx.account.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown id with 400 and updates no sortOrder', async () => {
+      tx.account.findMany.mockResolvedValue([{ id: 'acc-1' }, { id: 'acc-2' }]);
+
+      await expect(
+        repository.reorder('user-1', ['acc-1', 'acc-unknown']),
+      ).rejects.toThrow(BadRequestException);
+      expect(tx.account.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty array when the user has accounts with 400 and updates no sortOrder', async () => {
+      tx.account.findMany.mockResolvedValue([{ id: 'acc-1' }]);
+
+      await expect(repository.reorder('user-1', [])).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(tx.account.update).not.toHaveBeenCalled();
+    });
+
+    it('accepts an empty array only when the user has no accounts', async () => {
+      tx.account.findMany.mockResolvedValue([]);
+
+      const result = await repository.reorder('user-1', []);
+
+      expect(result).toEqual([]);
+      expect(tx.account.update).not.toHaveBeenCalled();
     });
   });
 
@@ -311,10 +479,11 @@ describe('PrismaAccountRepository', () => {
 
       expect(prisma.account.findMany).toHaveBeenCalledWith({
         where: { userId: 'user-1' },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
       });
       expect(accounts).toHaveLength(1);
       expect(accounts[0].id).toBe('acc-1');
+      expect(accounts[0].sortOrder).toBe(0);
     });
 
     it('updateBalance still increments the balance by id', async () => {

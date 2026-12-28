@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { Account as PrismaAccount } from '@prisma/client';
 
@@ -9,11 +13,21 @@ import {
   CreateAccountData,
 } from '../../application/ports/account.repository.port';
 
+const accountIdsMessage =
+  'accountIds must contain every account of the user exactly once';
+
 @Injectable()
 export class PrismaAccountRepository implements AccountRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(data: CreateAccountData): Promise<Account> {
+    const last = await this.prisma.account.findFirst({
+      where: { userId: data.userId },
+      orderBy: { sortOrder: 'desc' },
+      select: { sortOrder: true },
+    });
+    const sortOrder = last ? last.sortOrder + 1 : 0;
+
     const raw = await this.prisma.account.create({
       data: {
         userId: data.userId,
@@ -24,6 +38,7 @@ export class PrismaAccountRepository implements AccountRepositoryPort {
         ...(data.paymentDueDay !== undefined && {
           paymentDueDay: data.paymentDueDay,
         }),
+        sortOrder,
       },
     });
 
@@ -43,7 +58,7 @@ export class PrismaAccountRepository implements AccountRepositoryPort {
   async findByUserId(userId: string): Promise<Account[]> {
     const rawList = await this.prisma.account.findMany({
       where: { userId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
     });
     return rawList.map((raw: PrismaAccount) => this.mapToDomain(raw));
   }
@@ -82,6 +97,36 @@ export class PrismaAccountRepository implements AccountRepositoryPort {
     await this.getOwnedRow(id, userId);
     await this.prisma.account.delete({ where: { id } });
     return true;
+  }
+
+  async reorder(userId: string, accountIds: string[]): Promise<Account[]> {
+    return this.prisma.$transaction(async (tx) => {
+      if (new Set(accountIds).size !== accountIds.length) {
+        throw new BadRequestException(accountIdsMessage);
+      }
+
+      const owned = await tx.account.findMany({
+        where: { userId },
+        select: { id: true },
+      });
+      const ownedIds = new Set(owned.map((row) => row.id));
+      const isExactSet =
+        ownedIds.size === accountIds.length &&
+        accountIds.every((id) => ownedIds.has(id));
+      if (!isExactSet) {
+        throw new BadRequestException(accountIdsMessage);
+      }
+
+      const reordered: Account[] = [];
+      for (let index = 0; index < accountIds.length; index += 1) {
+        const raw = await tx.account.update({
+          where: { id: accountIds[index] },
+          data: { sortOrder: index },
+        });
+        reordered.push(this.mapToDomain(raw));
+      }
+      return reordered;
+    });
   }
 
   async reconcile(
@@ -161,6 +206,7 @@ export class PrismaAccountRepository implements AccountRepositoryPort {
       balance: raw.balance,
       currency: raw.currency,
       paymentDueDay: raw.paymentDueDay ?? null,
+      sortOrder: raw.sortOrder,
       createdAt: raw.createdAt,
       updatedAt: raw.updatedAt,
     });

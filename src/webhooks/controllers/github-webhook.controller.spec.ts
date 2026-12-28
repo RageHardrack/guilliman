@@ -125,6 +125,67 @@ describe('GithubWebhookController', () => {
     expect(result).toEqual({ status: 'ignored', event: 'push' });
   });
 
+  it.each(['dev', 'feat/x', 'hotfix/x', 'release/0.18.0'])(
+    'should ignore workflow_run completed on non-main branch %s',
+    async (branch) => {
+      const result = await controller.handleGithubWebhook('workflow_run', {
+        ...mockPayload,
+        workflow_run: {
+          ...mockPayload.workflow_run,
+          head_branch: branch,
+        },
+      });
+
+      expect(notificationService.sendEmbed).not.toHaveBeenCalled();
+      expect(result).toEqual({ status: 'ignored', reason: 'non_main_branch' });
+    },
+  );
+
+  it('should ignore a pull request workflow_run whose head_branch is dev', async () => {
+    const result = await controller.handleGithubWebhook('workflow_run', {
+      ...mockPayload,
+      workflow_run: {
+        ...mockPayload.workflow_run,
+        event: 'pull_request',
+        head_branch: 'dev',
+      },
+    });
+
+    expect(notificationService.sendEmbed).not.toHaveBeenCalled();
+    expect(result).toEqual({ status: 'ignored', reason: 'non_main_branch' });
+  });
+
+  it('should ignore workflow_run when head_branch is missing or not a string', async () => {
+    const { head_branch: _omitted, ...runWithoutBranch } =
+      mockPayload.workflow_run;
+
+    const missing = await controller.handleGithubWebhook('workflow_run', {
+      ...mockPayload,
+      workflow_run: runWithoutBranch,
+    });
+    const nonString = await controller.handleGithubWebhook('workflow_run', {
+      ...mockPayload,
+      workflow_run: { ...mockPayload.workflow_run, head_branch: null },
+    });
+
+    expect(notificationService.sendEmbed).not.toHaveBeenCalled();
+    expect(missing).toEqual({ status: 'ignored', reason: 'non_main_branch' });
+    expect(nonString).toEqual({ status: 'ignored', reason: 'non_main_branch' });
+  });
+
+  it('should ignore workflow_run triggered by Dependabot', async () => {
+    const result = await controller.handleGithubWebhook('workflow_run', {
+      ...mockPayload,
+      sender: { login: 'dependabot[bot]', id: 1, avatar_url: '', html_url: '' },
+    });
+
+    expect(notificationService.sendEmbed).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      status: 'ignored',
+      reason: 'dependabot_triggered',
+    });
+  });
+
   it('should ignore workflow_run with unsupported actions like requested', async () => {
     const result = await controller.handleGithubWebhook('workflow_run', {
       ...mockPayload,

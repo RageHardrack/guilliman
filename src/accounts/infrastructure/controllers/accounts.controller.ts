@@ -21,6 +21,7 @@ import {
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CreateAccountDto } from '../dtos/create-account.dto';
 import { UpdateAccountDto } from '../dtos/update-account.dto';
+import { ReorderAccountsDto } from '../dtos/reorder-accounts.dto';
 import { CurrentUser } from '../../../auth/current-user.decorator';
 import { ReconcileAccountDto } from '../dtos/reconcile-account.dto';
 import { AccountRepositoryPort } from '../../application/ports/account.repository.port';
@@ -83,6 +84,29 @@ export class AccountsController {
   ) {
     const account = await this.accountRepository.findById(id, user.userId);
     return account.toJSON();
+  }
+
+  @Put('order')
+  @ApiOperation({ summary: 'Reordenar las cuentas del usuario autenticado' })
+  @ApiResponse({
+    status: 200,
+    description: 'Cuentas reordenadas en el nuevo orden',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'accountIds no contiene exactamente el conjunto de cuentas del usuario',
+  })
+  @ApiResponse({ status: 401, description: 'Autenticación requerida' })
+  async reorder(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: ReorderAccountsDto,
+  ) {
+    const accounts = await this.accountRepository.reorder(
+      user.userId,
+      dto.accountIds,
+    );
+    return accounts.map((acc) => acc.toJSON());
   }
 
   @Put(':id')

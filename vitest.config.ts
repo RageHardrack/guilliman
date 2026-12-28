@@ -6,6 +6,9 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['src/**/*.spec.ts'],
+    env: {
+      RELEASE_NOTICE_STARTUP_CHECK: 'false',
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

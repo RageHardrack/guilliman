@@ -10,6 +10,8 @@ import * as crypto from 'crypto';
 import { AppModule } from '../src/app.module';
 import { DiscordNotificationService } from '../src/discord/services/discord-notification.service';
 
+process.env.RELEASE_NOTICE_STARTUP_CHECK = 'false';
+
 describe('GithubWebhooks (e2e)', () => {
   let app: NestFastifyApplication;
   const webhookSecret = 'test-e2e-webhook-secret';

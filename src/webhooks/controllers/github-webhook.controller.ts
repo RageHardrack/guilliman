@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Optional,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -14,6 +15,7 @@ import {
 import { GithubSignatureGuard } from '../guards/github-signature.guard';
 import { ReleaseEmbedBuilder } from '../../discord/builders/release-embed.builder';
 import { WorkflowEmbedBuilder } from '../../discord/builders/workflow-embed.builder';
+import { AnnounceReleaseUseCase } from '../../releases/application/use-cases/announce-release.use-case';
 import { DiscordNotificationService } from '../../discord/services/discord-notification.service';
 import type {
   GitHubReleasePayload,
@@ -73,6 +75,8 @@ export class GithubWebhookController {
   constructor(
     private readonly configService: ConfigService,
     private readonly discordNotificationService: DiscordNotificationService,
+    @Optional()
+    private readonly announceRelease?: AnnounceReleaseUseCase,
   ) {}
 
   @Post('github')
@@ -123,14 +127,26 @@ export class GithubWebhookController {
         return { status: 'skipped', reason: 'channel_not_configured' };
       }
 
+      if (!this.announceRelease) {
+        this.logger.error(
+          'Release announcement use case is not available. Skipping release notification.',
+        );
+        return { status: 'error', message: 'dispatch_failed' };
+      }
+
       try {
         const embed = ReleaseEmbedBuilder.buildFromPayload(releasePayload);
-        const sent = await this.discordNotificationService.sendEmbed({
+        const outcome = await this.announceRelease.execute({
+          repository: releasePayload.repository.full_name,
+          tag: releasePayload.release.tag_name,
           channelId: changelogChannelId,
           embed,
         });
 
-        if (!sent) {
+        if (outcome.status === 'already_announced') {
+          return { status: 'ignored', reason: 'already_announced' };
+        }
+        if (outcome.status === 'failed') {
           return { status: 'error', message: 'dispatch_failed' };
         }
 

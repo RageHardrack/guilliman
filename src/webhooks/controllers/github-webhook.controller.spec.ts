@@ -4,6 +4,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { GithubWebhookController } from './github-webhook.controller';
 import { DiscordNotificationService } from '../../discord/services/discord-notification.service';
+import { AnnounceReleaseUseCase } from '../../releases/application/use-cases/announce-release.use-case';
+import { DiscordReleaseNotifier } from '../../releases/infrastructure/adapters/discord-release.notifier';
+import { InMemoryAnnouncedReleaseStore } from '../../../test/helpers/fake-announced-release.store';
 import type {
   GitHubReleasePayload,
   GitHubWorkflowRunPayload,
@@ -17,6 +20,7 @@ describe('GithubWebhookController', () => {
   let controller: GithubWebhookController;
   let configService: ConfigService;
   let notificationService: DiscordNotificationService;
+  let announcedStore: InMemoryAnnouncedReleaseStore;
 
   const mockPayload: GitHubWorkflowRunPayload = {
     action: 'completed',
@@ -99,10 +103,16 @@ describe('GithubWebhookController', () => {
     notificationService = {
       sendEmbed: vi.fn().mockResolvedValue(true),
     } as unknown as DiscordNotificationService;
+    announcedStore = new InMemoryAnnouncedReleaseStore();
+    const announceRelease = new AnnounceReleaseUseCase(
+      announcedStore,
+      new DiscordReleaseNotifier(notificationService),
+    );
 
     controller = new GithubWebhookController(
       configService,
       notificationService,
+      announceRelease,
     );
   });
 
@@ -293,6 +303,69 @@ describe('GithubWebhookController', () => {
     );
 
     expect(notificationService.sendEmbed).not.toHaveBeenCalled();
+    expect(
+      announcedStore.has('RageHardrack/tique', 'v1.1.0'),
+    ).toBe(false);
     expect(result).toEqual({ status: 'ignored', action: 'created' });
+  });
+
+  it('sends a published release once and answers already_announced on a second identical delivery', async () => {
+    const first = await controller.handleGithubWebhook(
+      'release',
+      mockReleasePayload,
+    );
+    const second = await controller.handleGithubWebhook(
+      'release',
+      mockReleasePayload,
+    );
+
+    expect(first).toEqual({ status: 'processed' });
+    expect(second).toEqual({ status: 'ignored', reason: 'already_announced' });
+    expect(notificationService.sendEmbed).toHaveBeenCalledTimes(1);
+    expect(announcedStore.has('RageHardrack/tique', 'v1.1.0')).toBe(true);
+  });
+
+  it('releases the claim when the Discord send returns false so a retry can publish', async () => {
+    vi.mocked(notificationService.sendEmbed)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+
+    const first = await controller.handleGithubWebhook(
+      'release',
+      mockReleasePayload,
+    );
+    expect(first).toEqual({ status: 'error', message: 'dispatch_failed' });
+    expect(
+      announcedStore.has('RageHardrack/tique', 'v1.1.0'),
+    ).toBe(false);
+
+    const second = await controller.handleGithubWebhook(
+      'release',
+      mockReleasePayload,
+    );
+    expect(second).toEqual({ status: 'processed' });
+    expect(notificationService.sendEmbed).toHaveBeenCalledTimes(2);
+  });
+
+  it('releases the claim when the Discord send throws and reports the error', async () => {
+    vi.mocked(notificationService.sendEmbed)
+      .mockRejectedValueOnce(new Error('Discord down'))
+      .mockResolvedValue(true);
+
+    const first = await controller.handleGithubWebhook(
+      'release',
+      mockReleasePayload,
+    );
+    expect(first).toEqual({ status: 'error', message: 'Discord down' });
+    expect(
+      announcedStore.has('RageHardrack/tique', 'v1.1.0'),
+    ).toBe(false);
+
+    const second = await controller.handleGithubWebhook(
+      'release',
+      mockReleasePayload,
+    );
+    expect(second).toEqual({ status: 'processed' });
+    expect(notificationService.sendEmbed).toHaveBeenCalledTimes(2);
   });
 });

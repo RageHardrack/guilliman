@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- **accounts**: Custom account order persisted in `Account.sortOrder` (`Int`, default `0`), added by the additive Prisma migration `prisma/migrations/2_account_sort_order` (existing accounts keep `0` and no row is rewritten). Every `Account` response carries `sortOrder`. `GET /accounts` orders by `sortOrder` asc, then `createdAt` desc, so existing accounts keep their current order until the first reorder. New accounts are appended with `sortOrder` = the user's highest `sortOrder` + 1, or `0` when the user has no accounts. `PUT /api/v1/accounts/order` takes `{"accountIds": string[]}`: the owner comes from the JWT, never from the body, and `accountIds` must be exactly the user's complete account set once (duplicates, missing, foreign or unknown ids answer `400` without changing any `sortOrder`). A valid request assigns `sortOrder` = index (`0..n-1`) in one transaction and answers `200` with the `Account[]` in the new order. The MCP tools that read accounts (`tique_get_net_worth_and_liquidity`, `tique_get_net_worth_history`, `tique_get_monthly_plan`) do not follow `sortOrder`; `tique_get_net_worth_history` still sorts by `name asc`.
+
 ## [0.17.0] - 2026-12-23
 
 ### Security

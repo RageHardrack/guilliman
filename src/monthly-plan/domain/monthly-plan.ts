@@ -51,7 +51,7 @@ export interface MonthlyPlanTransaction {
   destinationAmount?: number | null;
   exchangeRate?: number | null;
   recurringIncomeId?: string | null;
-  type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
+  type: 'INCOME' | 'EXPENSE' | 'TRANSFER' | 'REIMBURSEMENT';
   date?: Date | string | null;
 }
 

@@ -564,6 +564,81 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
     });
   });
 
+  describe('FIX A — household pending invitations list', () => {
+    it('lists only the household pending invitations for any active member', async () => {
+      const created = await createHousehold(app!, owner, 'Casa');
+      fake.seedHouseholdMember({
+        householdId: created.id,
+        userId: member.id,
+        role: 'MEMBER',
+        status: 'ACTIVE',
+      });
+
+      const invite = async (user: SeedUser, email: string) => {
+        const res = await app!.inject({
+          method: 'POST',
+          url: `${URL}/households/${created.id}/invitations`,
+          headers: authHeaders(user),
+          payload: { email },
+        });
+        expect(res.statusCode).toBe(201);
+        return (res.json() as { id: string }).id;
+      };
+      const pendingByOwner = await invite(owner, 'mama@example.com');
+      const pendingByMember = await invite(member, 'pending@example.com');
+      const cancelled = await invite(owner, 'cancelled@example.com');
+      const cancelRes = await app!.inject({
+        method: 'DELETE',
+        url: `${URL}/households/${created.id}/invitations/${cancelled}`,
+        headers: authHeaders(owner),
+      });
+      expect(cancelRes.statusCode).toBe(200);
+
+      const other = await createHousehold(app!, owner, 'Otra');
+      const otherInvite = await app!.inject({
+        method: 'POST',
+        url: `${URL}/households/${other.id}/invitations`,
+        headers: authHeaders(owner),
+        payload: { email: 'other@example.com' },
+      });
+      expect(otherInvite.statusCode).toBe(201);
+
+      const res = await app!.inject({
+        method: 'GET',
+        url: `${URL}/households/${created.id}/invitations`,
+        headers: authHeaders(member),
+      });
+      expect(res.statusCode).toBe(200);
+      const rows = res.json() as Array<Record<string, unknown>>;
+      expect(rows).toHaveLength(2);
+      expect(rows.map((row) => row.id).sort()).toEqual(
+        [pendingByOwner, pendingByMember].sort(),
+      );
+      expect(
+        rows.map((row) => row.invitedEmail).sort(),
+      ).toEqual(['mama@example.com', 'pending@example.com']);
+      for (const row of rows) {
+        expect(Object.keys(row).sort()).toEqual([
+          'createdAt',
+          'id',
+          'invitedByName',
+          'invitedEmail',
+          'status',
+        ]);
+        expect(row.status).toBe('PENDING');
+        expect(['Owner', 'Member']).toContain(row.invitedByName);
+      }
+
+      const nonMember = await app!.inject({
+        method: 'GET',
+        url: `${URL}/households/${created.id}/invitations`,
+        headers: authHeaders(outsider),
+      });
+      expect(nonMember.statusCode).toBe(404);
+      expect(nonMember.json()).toEqual(HOUSEHOLD_NOT_FOUND);
+    });
+  });
+
   describe('AC7 — member remove, self leave and last-owner guards', () => {
     async function householdWithMember(): Promise<string> {
       const created = await createHousehold(app!, owner);
@@ -804,6 +879,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         path: '/households/h1/invitations',
         payload: { email: 'someone@example.com' },
       },
+      { method: 'GET', path: '/households/h1/invitations' },
       { method: 'GET', path: '/households/h1/members' },
       { method: 'DELETE', path: '/households/h1/members/u-target' },
       { method: 'POST', path: '/households/h1/leave' },

@@ -8,6 +8,7 @@ import {
   HouseholdMembership,
   HouseholdSummary,
   MyInvitation,
+  SentInvitation,
   SettlementStatus,
   SharedBillDetailRecord,
   SharedBillRecord,
@@ -89,6 +90,7 @@ export interface UpdateBillAmountData {
   amount: number;
   splitMethod: SplitMethod;
   shares: Array<{ userId: string; amount: number }>;
+  payerCategoryId?: string | null;
 }
 
 export interface CreateSettlementRecordData {
@@ -181,6 +183,9 @@ export abstract class HouseholdRepositoryPort {
   abstract listPendingInvitationsForEmail(
     invitedEmail: string,
   ): Promise<MyInvitation[]>;
+  abstract listPendingInvitationsForHousehold(
+    householdId: string,
+  ): Promise<SentInvitation[]>;
   abstract acceptInvitation(
     data: AcceptInvitationData,
   ): Promise<HouseholdInvitationRecord>;
@@ -235,6 +240,10 @@ export abstract class HouseholdRepositoryPort {
     viewerUserId: string,
   ): Promise<HouseholdBillView | null>;
   abstract updateBillAmount(data: UpdateBillAmountData): Promise<void>;
+  abstract setPayerCategory(
+    billId: string,
+    payerCategoryId: string | null,
+  ): Promise<void>;
   abstract voidBill(billId: string): Promise<void>;
   abstract setPayerTransaction(
     billId: string,

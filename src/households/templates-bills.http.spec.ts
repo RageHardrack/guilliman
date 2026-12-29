@@ -1066,6 +1066,109 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
     });
   });
 
+  describe('FIX B — payerCategoryId settable after bill creation (D20)', () => {
+    it('lets a payer who is not the creator set only payerCategoryId, hidden from others', async () => {
+      fake.seedCategory({ id: 'cat-member', userId: member.id, name: 'Comida' });
+      const created = await postBill(
+        owner,
+        billPayload({ payerUserId: member.id }),
+      );
+      expect(created.statusCode).toBe(201);
+      const bill = created.json() as BillBody;
+      expect(bill.createdById).toBe(owner.id);
+      expect(bill.payerUserId).toBe(member.id);
+      const sharesBefore = JSON.stringify(bill.shares);
+
+      const patched = await app!.inject({
+        method: 'PATCH',
+        url: `${URL}/households/${householdId}/bills/${bill.id}`,
+        headers: authHeaders(member),
+        payload: { payerCategoryId: 'cat-member' },
+      });
+      expect(patched.statusCode).toBe(200);
+      const updated = patched.json() as BillBody;
+      expect(updated.payerCategoryId).toBe('cat-member');
+      expect(updated.amount).toBe(bill.amount);
+      expect(JSON.stringify(updated.shares)).toBe(sharesBefore);
+
+      const ownerView = await app!.inject({
+        method: 'GET',
+        url: `${URL}/households/${householdId}/bills/${bill.id}`,
+        headers: authHeaders(owner),
+      });
+      expect(ownerView.statusCode).toBe(200);
+      expect(ownerView.payload).not.toContain('payerCategoryId');
+      expect(ownerView.payload).not.toContain('cat-member');
+
+      const payerEdit = await app!.inject({
+        method: 'PATCH',
+        url: `${URL}/households/${householdId}/bills/${bill.id}`,
+        headers: authHeaders(member),
+        payload: { amount: 150, payerCategoryId: 'cat-member' },
+      });
+      expect(payerEdit.statusCode).toBe(404);
+      expect(fake.sharedBills.find((row) => row.id === bill.id)?.amount).toBe(
+        bill.amount,
+      );
+    });
+
+    it('lets a creator who is also payer send amount and payerCategoryId together', async () => {
+      fake.seedCategory({ id: 'cat-owner', userId: owner.id, name: 'Casa' });
+      const created = await postBill(owner, billPayload({ amount: 100 }));
+      const bill = created.json() as BillBody;
+
+      const patched = await app!.inject({
+        method: 'PATCH',
+        url: `${URL}/households/${householdId}/bills/${bill.id}`,
+        headers: authHeaders(owner),
+        payload: { amount: 120, payerCategoryId: 'cat-owner' },
+      });
+      expect(patched.statusCode).toBe(200);
+      const updated = patched.json() as BillBody;
+      expect(updated.amount).toBe(120);
+      expect(updated.payerCategoryId).toBe('cat-owner');
+    });
+
+    it('rejects a non-payer sending payerCategoryId with 400 and writes nothing', async () => {
+      fake.seedCategory({ id: 'cat-member', userId: member.id, name: 'Comida' });
+      const created = await postBill(owner, billPayload());
+      const bill = created.json() as BillBody;
+      const snapshot = writeSnapshot();
+
+      const res = await app!.inject({
+        method: 'PATCH',
+        url: `${URL}/households/${householdId}/bills/${bill.id}`,
+        headers: authHeaders(member),
+        payload: { payerCategoryId: 'cat-member' },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toBe('Category can only be set for yourself');
+      expect(writeSnapshot()).toBe(snapshot);
+    });
+
+    it('rejects a payer category owned by another user with 400 and writes nothing', async () => {
+      fake.seedCategory({ id: 'cat-owner', userId: owner.id, name: 'Casa' });
+      const created = await postBill(
+        owner,
+        billPayload({ payerUserId: member.id }),
+      );
+      const bill = created.json() as BillBody;
+      const snapshot = writeSnapshot();
+
+      const res = await app!.inject({
+        method: 'PATCH',
+        url: `${URL}/households/${householdId}/bills/${bill.id}`,
+        headers: authHeaders(member),
+        payload: { payerCategoryId: 'cat-owner' },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toBe(
+        'Referenced category does not belong to the user',
+      );
+      expect(writeSnapshot()).toBe(snapshot);
+    });
+  });
+
   describe('AC20 — bill void rules and status derivation', () => {
     it('voids a bill with no confirmed settlements, excludes it from balances and returns VOID', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));

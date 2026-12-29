@@ -20,6 +20,7 @@ import {
   InvitationStatus,
   MemberStatus,
   MyInvitation,
+  SentInvitation,
   SettlementStatus,
   SharedBillDetailRecord,
   SharedBillRecord,
@@ -539,6 +540,30 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
     return rows.map((row) => ({
       id: row.id,
       householdName: row.household.name,
+      invitedByName: row.invitedBy.name ?? row.invitedBy.email,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  async listPendingInvitationsForHousehold(
+    householdId: string,
+  ): Promise<SentInvitation[]> {
+    const rows = (await this.client().householdInvitation.findMany({
+      where: { householdId, status: 'PENDING' },
+      include: {
+        invitedBy: { select: { name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    })) as unknown as Array<
+      InvitationRow & {
+        invitedBy: { name: string | null; email: string };
+      }
+    >;
+
+    return rows.map((row) => ({
+      id: row.id,
+      invitedEmail: row.invitedEmail,
+      status: row.status,
       invitedByName: row.invitedBy.name ?? row.invitedBy.email,
       createdAt: row.createdAt,
     }));
@@ -1103,8 +1128,21 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
           amount: round2(data.amount),
           splitMethod: data.splitMethod,
           status,
+          ...(data.payerCategoryId !== undefined
+            ? { payerCategoryId: data.payerCategoryId }
+            : {}),
         },
       });
+    });
+  }
+
+  async setPayerCategory(
+    billId: string,
+    payerCategoryId: string | null,
+  ): Promise<void> {
+    await this.client().sharedBill.update({
+      where: { id: billId },
+      data: { payerCategoryId },
     });
   }
 

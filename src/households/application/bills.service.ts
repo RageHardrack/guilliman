@@ -186,11 +186,29 @@ export class BillsService {
       householdId,
       'read',
     );
-    const detail = await this.requireCreatorBillDetail(
-      userId,
-      householdId,
-      billId,
-    );
+    const detail = await this.requireHouseholdBillDetail(householdId, billId);
+    let payerCategoryId: string | null | undefined;
+    if (input.payerCategoryId !== undefined) {
+      payerCategoryId = await this.resolveUpdatedPayerCategoryId(
+        userId,
+        detail.bill.payerUserId,
+        input.payerCategoryId,
+      );
+    }
+    const hasSplitEdit =
+      input.amount !== undefined ||
+      input.splitMethod !== undefined ||
+      input.participants !== undefined;
+    if (!hasSplitEdit && payerCategoryId !== undefined) {
+      if (detail.bill.status === 'VOID') {
+        throw new ConflictException('Cannot edit a void bill');
+      }
+      await this.repository.setPayerCategory(billId, payerCategoryId);
+      return this.requireView(billId, userId);
+    }
+    if (detail.bill.createdById !== userId) {
+      throw new NotFoundException('Bill not found');
+    }
     if (detail.bill.status === 'VOID') {
       throw new ConflictException('Cannot edit a void bill');
     }
@@ -223,6 +241,7 @@ export class BillsService {
       billId,
       amount,
       splitMethod,
+      payerCategoryId,
       shares: shares.map((share) => ({
         userId: share.userId,
         amount: share.amount,
@@ -286,17 +305,24 @@ export class BillsService {
     return { linked: false };
   }
 
+  private async requireHouseholdBillDetail(
+    householdId: string,
+    billId: string,
+  ): Promise<SharedBillDetailRecord> {
+    const detail = await this.repository.findBillDetailRecord(billId);
+    if (!detail || detail.bill.householdId !== householdId) {
+      throw new NotFoundException('Bill not found');
+    }
+    return detail;
+  }
+
   private async requireCreatorBillDetail(
     userId: string,
     householdId: string,
     billId: string,
   ): Promise<SharedBillDetailRecord> {
-    const detail = await this.repository.findBillDetailRecord(billId);
-    if (
-      !detail ||
-      detail.bill.householdId !== householdId ||
-      detail.bill.createdById !== userId
-    ) {
+    const detail = await this.requireHouseholdBillDetail(householdId, billId);
+    if (detail.bill.createdById !== userId) {
       throw new NotFoundException('Bill not found');
     }
     return detail;
@@ -328,6 +354,25 @@ export class BillsService {
     }
     if (callerId !== payerUserId) {
       throw new BadRequestException('Category can only be set for yourself');
+    }
+    await assertCategoryOwnedByUser(
+      this.repository,
+      payerCategoryId,
+      callerId,
+    );
+    return payerCategoryId;
+  }
+
+  private async resolveUpdatedPayerCategoryId(
+    callerId: string,
+    payerUserId: string,
+    payerCategoryId: string | null,
+  ): Promise<string | null> {
+    if (callerId !== payerUserId) {
+      throw new BadRequestException('Category can only be set for yourself');
+    }
+    if (payerCategoryId === null) {
+      return null;
     }
     await assertCategoryOwnedByUser(
       this.repository,

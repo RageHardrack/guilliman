@@ -101,6 +101,16 @@ export class HouseholdsController {
     );
   }
 
+  @Get(':id/invitations')
+  @ApiOperation({ summary: 'List the household pending invitations' })
+  @ApiResponse({ status: 404, description: 'Household not found' })
+  async sentInvitations(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.householdsService.listSentInvitations(user.userId, id);
+  }
+
   @Get(':id/members')
   @ApiOperation({ summary: 'List active household members' })
   async members(

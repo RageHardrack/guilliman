@@ -6,6 +6,7 @@ import {
   IsIn,
   IsNumber,
   IsOptional,
+  IsString,
   ValidateNested,
 } from 'class-validator';
 
@@ -30,4 +31,9 @@ export class UpdateBillDto {
   @ValidateNested({ each: true })
   @Type(() => BillParticipantDto)
   participants?: BillParticipantDto[];
+
+  @ApiPropertyOptional({ example: 'category-uuid' })
+  @IsOptional()
+  @IsString()
+  payerCategoryId?: string | null;
 }

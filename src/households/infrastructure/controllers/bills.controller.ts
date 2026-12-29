@@ -152,6 +152,7 @@ export class BillsController {
       amount: dto.amount,
       splitMethod: dto.splitMethod,
       participants: dto.participants,
+      payerCategoryId: dto.payerCategoryId,
     });
   }
 

@@ -11,6 +11,7 @@ import {
   HouseholdMemberView,
   HouseholdSummary,
   MyInvitation,
+  SentInvitation,
 } from '../domain/household.entity';
 import { normalizeEmail } from '../domain/email-normalization';
 import { HouseholdAccessPolicy } from './household-access.policy';
@@ -138,6 +139,18 @@ export class HouseholdsService {
     return this.repository.listPendingInvitationsForEmail(
       normalizeEmail(userEmail),
     );
+  }
+
+  async listSentInvitations(
+    userId: string,
+    householdId: string,
+  ): Promise<SentInvitation[]> {
+    await this.accessPolicy.assertHouseholdAccess(
+      userId,
+      householdId,
+      'read',
+    );
+    return this.repository.listPendingInvitationsForHousehold(householdId);
   }
 
   async acceptInvitation(

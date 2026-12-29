@@ -72,6 +72,14 @@ export interface MyInvitation {
   createdAt: Date;
 }
 
+export interface SentInvitation {
+  id: string;
+  invitedEmail: string;
+  status: InvitationStatus;
+  invitedByName: string | null;
+  createdAt: Date;
+}
+
 export interface BillShareView {
   id: string;
   billId: string;
@@ -242,6 +250,7 @@ export interface UpdateBillInput {
   amount?: number;
   splitMethod?: SplitMethod;
   participants?: BillParticipantInput[];
+  payerCategoryId?: string | null;
 }
 
 export interface CreateSettlementInput {

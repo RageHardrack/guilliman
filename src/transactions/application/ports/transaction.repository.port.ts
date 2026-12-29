@@ -19,6 +19,7 @@ export interface CreateTransactionData {
    * is what the store keeps when no rate applies or none could be resolved.
    */
   exchangeRate?: number | null;
+  settlementId?: string | null;
   type: TransactionType;
   date?: Date;
   note?: string;

@@ -611,7 +611,8 @@ function sumExpensesByCategory(
 
   for (const transaction of monthTransactions) {
     if (
-      transaction.type !== 'EXPENSE' ||
+      (transaction.type !== 'EXPENSE' &&
+        transaction.type !== 'REIMBURSEMENT') ||
       transaction.categoryId === null ||
       transaction.categoryId === undefined
     ) {
@@ -625,9 +626,12 @@ function sumExpensesByCategory(
       baseCurrency,
       rates,
     );
+    // D2: a REIMBURSEMENT nets the category spending, never adds to it.
+    const delta =
+      transaction.type === 'REIMBURSEMENT' ? -converted : converted;
 
     spentByCategory[transaction.categoryId] =
-      (spentByCategory[transaction.categoryId] || 0) + converted;
+      (spentByCategory[transaction.categoryId] || 0) + delta;
   }
 
   return spentByCategory;
@@ -678,7 +682,7 @@ function buildCategoryCommitments(
 
   const uncategorizedTransactions = transactions.filter(
     (tx) =>
-      tx.type === 'EXPENSE' &&
+      (tx.type === 'EXPENSE' || tx.type === 'REIMBURSEMENT') &&
       !tx.categoryId &&
       inMonth(tx.date, prefix, timezone),
   );
@@ -686,7 +690,13 @@ function buildCategoryCommitments(
     uncategorizedTransactions.reduce(
       (sum, tx) =>
         sum +
-        actualTransactionAmount(tx, baseCurrency, accountsCurrencyMap, rates),
+        (tx.type === 'REIMBURSEMENT' ? -1 : 1) *
+          actualTransactionAmount(
+            tx,
+            baseCurrency,
+            accountsCurrencyMap,
+            rates,
+          ),
       0,
     ),
   );

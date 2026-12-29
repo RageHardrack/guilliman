@@ -114,4 +114,26 @@ describe('deriveMonthEndNetWorth per-user zone (S1, S5, L5.4)', () => {
       1300, 1300,
     ]);
   });
+
+  it('AC30/D2: treats a REIMBURSEMENT as a credit, never as a debit', () => {
+    const reimbursement = {
+      ...MOVEMENT,
+      type: 'REIMBURSEMENT',
+      amount: 100,
+    };
+
+    const months = deriveMonthEndNetWorth(
+      [ACCOUNT],
+      [reimbursement],
+      MONTHS,
+      WINDOW_END['UTC'],
+      'UTC',
+    );
+
+    // 1300 already includes the +100 credit: replaying October backwards
+    // subtracts the credit (1200), not adds it as a debit.
+    expect(months.map((month) => month.accounts[0].balance)).toEqual([
+      1200, 1300,
+    ]);
+  });
 });

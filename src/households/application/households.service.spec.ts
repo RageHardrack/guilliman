@@ -322,6 +322,7 @@ describe('HouseholdsService + PrismaHouseholdRepository (in-memory Prisma)', () 
 
     expect(await service.listBalances(member.id, created.id)).toEqual([
       {
+        householdId: created.id,
         currency: 'USD',
         counterpartyUserId: owner.id,
         counterpartyName: 'Owner',
@@ -331,6 +332,7 @@ describe('HouseholdsService + PrismaHouseholdRepository (in-memory Prisma)', () 
     ]);
     expect(await service.listBalances(owner.id, created.id)).toEqual([
       {
+        householdId: created.id,
         currency: 'USD',
         counterpartyUserId: member.id,
         counterpartyName: 'Member',
@@ -360,6 +362,7 @@ describe('HouseholdsService + PrismaHouseholdRepository (in-memory Prisma)', () 
 
     expect(await service.listBalances(owner.id, created.id)).toEqual([
       {
+        householdId: created.id,
         currency: 'USD',
         counterpartyUserId: member.id,
         counterpartyName: 'Member',

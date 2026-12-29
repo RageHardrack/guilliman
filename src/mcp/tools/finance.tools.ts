@@ -270,6 +270,17 @@ export class FinanceTools {
             date: tx.date,
           });
         }
+      } else if (tx.type === 'REIMBURSEMENT') {
+        // D2: a reimbursement nets the 50/30/20 expense side and is never income.
+        totalExpense -= tx.amount;
+        const group = tx.category?.budgetGroup || 'WANTS';
+        if (group === 'NEEDS') {
+          needsExpense -= tx.amount;
+        } else if (group === 'SAVINGS') {
+          savingsExpense -= tx.amount;
+        } else {
+          wantsExpense -= tx.amount;
+        }
       }
     }
 
@@ -444,7 +455,7 @@ export class FinanceTools {
       this.prisma.transaction.findMany({
         where: {
           userId: adminUser.id,
-          type: { in: ['INCOME', 'EXPENSE'] },
+          type: { in: ['INCOME', 'EXPENSE', 'REIMBURSEMENT'] },
           date: { gte: window.start, lt: window.endExclusive },
         },
         select: {
@@ -489,15 +500,17 @@ export class FinanceTools {
         continue;
       }
 
-      bucket.expense += pen;
+      // D2: a reimbursement nets the expense side, never counts as income.
+      const expenseDelta = tx.type === 'REIMBURSEMENT' ? -pen : pen;
+      bucket.expense += expenseDelta;
       const key = tx.categoryId ?? '__uncategorized__';
       const current = bucket.categories.get(key);
       if (current) {
-        current.amount += pen;
+        current.amount += expenseDelta;
       } else {
         bucket.categories.set(key, {
           name: tx.category?.name ?? null,
-          amount: pen,
+          amount: expenseDelta,
         });
       }
     }
@@ -1036,6 +1049,12 @@ export class FinanceTools {
       transaction_date?: string;
     },
   ) {
+    // D2/D7: REIMBURSEMENT is ledger-generated only, never a user write.
+    if (!('INCOME' === args.type || 'EXPENSE' === args.type || 'TRANSFER' === args.type)) {
+      throw new BadRequestException(
+        'type must be one of INCOME, EXPENSE, TRANSFER',
+      );
+    }
     const account = await this.prisma.account.findUnique({
       where: { id: args.account_id },
     });

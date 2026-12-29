@@ -51,6 +51,36 @@ describe('Transaction Domain Entity', () => {
     expect(transaction.toJSON().destinationAmount).toBe(187.5);
   });
 
+  it('exposes the nullable settlementId link of a REIMBURSEMENT (D7)', () => {
+    const now = new Date();
+    const linked = new Transaction({
+      id: 'tx-reimb',
+      userId: 'user-1',
+      accountId: 'acc-1',
+      amount: 50,
+      type: 'REIMBURSEMENT',
+      date: now,
+      settlementId: 'settlement-1',
+      createdAt: now,
+      updatedAt: now,
+    });
+    const unlinked = new Transaction({
+      id: 'tx-exp',
+      userId: 'user-1',
+      accountId: 'acc-1',
+      amount: 50,
+      type: 'EXPENSE',
+      date: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    expect(linked.type).toBe('REIMBURSEMENT');
+    expect(linked.settlementId).toBe('settlement-1');
+    expect(linked.toJSON().settlementId).toBe('settlement-1');
+    expect(unlinked.settlementId).toBeNull();
+  });
+
   describe('tax fields', () => {
     const now = new Date('2026-11-13T12:00:00.000Z');
     const base = {

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -31,15 +32,25 @@ import {
 import {
   AcceptInvitationData,
   BillListFilter,
+  ConfirmSettlementRecordData,
   CreateBillRecordData,
   CreateHouseholdData,
+  CreateSettlementRecordData,
   CreateTemplateRecordData,
   HouseholdRepositoryPort,
+  RejectSettlementRecordData,
   UpdateBillAmountData,
   UpdateTemplateRecordData,
 } from '../../application/ports/household.repository.port';
 import { deriveBillStatus } from '../../domain/bill-status';
 import { round2 } from '../../domain/money';
+import {
+  isValidSettlementAmount,
+  PAYER_CATEGORY_REQUIRED_ERROR,
+  SETTLEMENT_EXCEEDS_REMAINING_ERROR,
+  SETTLEMENT_NOT_PENDING_ERROR,
+  VOID_BILL_SETTLEMENT_ERROR,
+} from '../../domain/settlement';
 
 interface HouseholdRow {
   id: string;
@@ -271,22 +282,55 @@ interface HouseholdPrismaClient {
       where: { id: string };
       data: Record<string, unknown>;
     }) => Promise<SharedBillShareRow>;
+    updateMany: (args: {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    }) => Promise<{ count: number }>;
     delete: (args: { where: { id: string } }) => Promise<SharedBillShareRow>;
   };
   settlement: {
     findMany: (args: {
       where: Record<string, unknown>;
     }) => Promise<SettlementRow[]>;
+    findFirst: (args: {
+      where: Record<string, unknown>;
+    }) => Promise<SettlementRow | null>;
+    findUnique: (args: {
+      where: { id: string };
+    }) => Promise<SettlementRow | null>;
+    create: (args: {
+      data: Record<string, unknown>;
+    }) => Promise<SettlementRow>;
+    update: (args: {
+      where: { id: string };
+      data: Record<string, unknown>;
+    }) => Promise<SettlementRow>;
+    updateMany: (args: {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    }) => Promise<{ count: number }>;
   };
   category: {
     findFirst: (args: {
       where: Record<string, unknown>;
     }) => Promise<{ id: string; userId: string } | null>;
   };
+  account: {
+    findFirst: (args: {
+      where: Record<string, unknown>;
+    }) => Promise<{ id: string; userId: string } | null>;
+    update: (args: {
+      where: { id: string };
+      data: { balance: { increment: number } | { decrement: number } };
+    }) => Promise<{ id: string; balance: number }>;
+  };
   transaction: {
     findFirst: (args: {
       where: Record<string, unknown>;
     }) => Promise<{ id: string; userId: string } | null>;
+    create: (args: {
+      data: Record<string, unknown>;
+    }) => Promise<{ id: string; settlementId: string | null }>;
   };
   $transaction: <T>(
     callback: (client: HouseholdPrismaClient) => Promise<T>,
@@ -663,6 +707,7 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
     ): void => {
       const key = `${currency}\u0000${counterpartyUserId}`;
       const existing = balances.get(key) ?? {
+        householdId,
         currency,
         counterpartyUserId,
         counterpartyName: names.get(counterpartyUserId) ?? '',
@@ -1097,6 +1142,294 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
     await this.client().sharedBill.update({
       where: { id: billId },
       data: { payerTransactionId: transactionId },
+    });
+  }
+
+  async findSettlementById(
+    settlementId: string,
+  ): Promise<BillSettlementView | null> {
+    const row = await this.client().settlement.findUnique({
+      where: { id: settlementId },
+    });
+    return row ? this.mapSettlement(row) : null;
+  }
+
+  async accountBelongsToUser(
+    accountId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const row = await this.client().account.findFirst({
+      where: { id: accountId, userId },
+    });
+    return row !== null;
+  }
+
+  async createSettlement(
+    data: CreateSettlementRecordData,
+  ): Promise<BillSettlementView> {
+    const prisma = this.client();
+    return prisma.$transaction(async (tx) => {
+      const bill = await tx.sharedBill.findUnique({
+        where: { id: data.billId },
+      });
+      if (!bill) {
+        throw new NotFoundException('Bill not found');
+      }
+      if (bill.status === 'VOID') {
+        throw new ConflictException(VOID_BILL_SETTLEMENT_ERROR);
+      }
+      const shareRows = await tx.sharedBillShare.findMany({
+        where: { id: data.shareId, billId: data.billId },
+      });
+      const share = shareRows[0];
+      if (!share) {
+        throw new NotFoundException('Share not found');
+      }
+      if (!isValidSettlementAmount(data.amount, share)) {
+        throw new BadRequestException(SETTLEMENT_EXCEEDS_REMAINING_ERROR);
+      }
+
+      const created = await tx.settlement.create({
+        data: {
+          billId: data.billId,
+          shareId: data.shareId,
+          debtorUserId: data.debtorUserId,
+          creditorUserId: data.creditorUserId,
+          amount: round2(data.amount),
+          currency: data.currency,
+          paidAmount: data.paidAmount,
+          paidCurrency: data.paidCurrency,
+          exchangeRate: data.exchangeRate,
+          status: data.status,
+          markedByUserId: data.markedByUserId,
+          confirmedByUserId: data.confirmedByUserId,
+          respondedAt: data.respondedAt,
+        },
+      });
+
+      if (data.status === 'CONFIRMED') {
+        const updated = await tx.sharedBillShare.updateMany({
+          where: { id: share.id, amountSettled: share.amountSettled },
+          data: {
+            amountSettled: round2(share.amountSettled + round2(data.amount)),
+          },
+        });
+        if (updated.count !== 1) {
+          throw new BadRequestException(SETTLEMENT_EXCEEDS_REMAINING_ERROR);
+        }
+        const allShares = await tx.sharedBillShare.findMany({
+          where: { billId: data.billId },
+        });
+        const status = deriveBillStatus({
+          payerUserId: bill.payerUserId,
+          shares: allShares,
+        });
+        await tx.sharedBill.update({
+          where: { id: data.billId },
+          data: { status },
+        });
+      }
+
+      return this.mapSettlement(created);
+    });
+  }
+
+  async confirmSettlement(
+    data: ConfirmSettlementRecordData,
+  ): Promise<BillSettlementView> {
+    const prisma = this.client();
+    return prisma.$transaction(async (tx) => {
+      const settlement = await tx.settlement.findUnique({
+        where: { id: data.settlementId },
+      });
+      if (!settlement || settlement.creditorUserId !== data.creditorUserId) {
+        throw new NotFoundException('Settlement not found');
+      }
+      if (settlement.status !== 'PENDING') {
+        throw new ConflictException(SETTLEMENT_NOT_PENDING_ERROR);
+      }
+      const bill = await tx.sharedBill.findUnique({
+        where: { id: settlement.billId },
+      });
+      if (!bill) {
+        throw new NotFoundException('Bill not found');
+      }
+      if (bill.status === 'VOID') {
+        throw new ConflictException(VOID_BILL_SETTLEMENT_ERROR);
+      }
+      if (data.ledger && !bill.payerCategoryId) {
+        throw new BadRequestException(PAYER_CATEGORY_REQUIRED_ERROR);
+      }
+      if (data.ledger) {
+        if (data.ledger.creditorAccountId) {
+          const owned = await tx.account.findFirst({
+            where: {
+              id: data.ledger.creditorAccountId,
+              userId: settlement.creditorUserId,
+            },
+          });
+          if (!owned) {
+            throw new BadRequestException(
+              'Referenced account does not belong to the user',
+            );
+          }
+        }
+        if (data.ledger.debtorAccountId || data.ledger.debtorCategoryId) {
+          if (
+            !data.ledger.debtorAccountId ||
+            !data.ledger.debtorCategoryId
+          ) {
+            throw new BadRequestException(
+              'Debtor account and category are both required to record the debtor expense',
+            );
+          }
+          const accountOwned = await tx.account.findFirst({
+            where: {
+              id: data.ledger.debtorAccountId,
+              userId: settlement.debtorUserId,
+            },
+          });
+          if (!accountOwned) {
+            throw new BadRequestException(
+              'Referenced account does not belong to the user',
+            );
+          }
+          const categoryOwned = await tx.category.findFirst({
+            where: {
+              id: data.ledger.debtorCategoryId,
+              userId: settlement.debtorUserId,
+            },
+          });
+          if (!categoryOwned) {
+            throw new BadRequestException(
+              'Referenced category does not belong to the user',
+            );
+          }
+        }
+      }
+      const shareRows = await tx.sharedBillShare.findMany({
+        where: { id: settlement.shareId, billId: settlement.billId },
+      });
+      const share = shareRows[0];
+      if (!share) {
+        throw new NotFoundException('Share not found');
+      }
+      if (!isValidSettlementAmount(settlement.amount, share)) {
+        throw new BadRequestException(SETTLEMENT_EXCEEDS_REMAINING_ERROR);
+      }
+
+      // Guard the share with a conditional update so a concurrent confirm
+      // cannot settle the same remaining amount twice.
+      const nextSettled = round2(share.amountSettled + settlement.amount);
+      const updatedShare = await tx.sharedBillShare.updateMany({
+        where: { id: share.id, amountSettled: share.amountSettled },
+        data: { amountSettled: nextSettled },
+      });
+      if (updatedShare.count !== 1) {
+        throw new BadRequestException(SETTLEMENT_EXCEEDS_REMAINING_ERROR);
+      }
+
+      const now = new Date();
+      const updatedSettlement = await tx.settlement.updateMany({
+        where: { id: settlement.id, status: 'PENDING' },
+        data: {
+          status: 'CONFIRMED',
+          confirmedByUserId: data.creditorUserId,
+          respondedAt: now,
+          ...(data.exchangeRate !== undefined
+            ? { exchangeRate: data.exchangeRate }
+            : {}),
+        },
+      });
+      if (updatedSettlement.count !== 1) {
+        throw new ConflictException(SETTLEMENT_NOT_PENDING_ERROR);
+      }
+
+      const allShares = await tx.sharedBillShare.findMany({
+        where: { billId: settlement.billId },
+      });
+      const status = deriveBillStatus({
+        payerUserId: bill.payerUserId,
+        shares: allShares,
+      });
+      await tx.sharedBill.update({
+        where: { id: settlement.billId },
+        data: { status },
+      });
+
+      if (data.ledger) {
+        if (data.ledger.creditorAccountId) {
+          await tx.transaction.create({
+            data: {
+              userId: settlement.creditorUserId,
+              accountId: data.ledger.creditorAccountId,
+              categoryId: bill.payerCategoryId,
+              amount: settlement.amount,
+              type: 'REIMBURSEMENT',
+              date: now,
+              settlementId: settlement.id,
+            },
+          });
+          await tx.account.update({
+            where: { id: data.ledger.creditorAccountId },
+            data: { balance: { increment: settlement.amount } },
+          });
+        }
+        if (
+          data.ledger.debtorAccountId &&
+          data.ledger.debtorCategoryId
+        ) {
+          await tx.transaction.create({
+            data: {
+              userId: settlement.debtorUserId,
+              accountId: data.ledger.debtorAccountId,
+              categoryId: data.ledger.debtorCategoryId,
+              amount: settlement.amount,
+              type: 'EXPENSE',
+              date: now,
+              settlementId: settlement.id,
+            },
+          });
+          await tx.account.update({
+            where: { id: data.ledger.debtorAccountId },
+            data: { balance: { decrement: settlement.amount } },
+          });
+        }
+      }
+
+      const row = await tx.settlement.findUnique({
+        where: { id: settlement.id },
+      });
+      if (!row) {
+        throw new NotFoundException('Settlement not found');
+      }
+      return this.mapSettlement(row);
+    });
+  }
+
+  async rejectSettlement(
+    data: RejectSettlementRecordData,
+  ): Promise<BillSettlementView> {
+    const prisma = this.client();
+    return prisma.$transaction(async (tx) => {
+      const settlement = await tx.settlement.findUnique({
+        where: { id: data.settlementId },
+      });
+      if (!settlement || settlement.creditorUserId !== data.creditorUserId) {
+        throw new NotFoundException('Settlement not found');
+      }
+      if (settlement.status !== 'PENDING') {
+        throw new ConflictException(SETTLEMENT_NOT_PENDING_ERROR);
+      }
+      const updated = await tx.settlement.update({
+        where: { id: settlement.id },
+        data: {
+          status: 'REJECTED',
+          rejectionReason: data.reason,
+          respondedAt: new Date(),
+        },
+      });
+      return this.mapSettlement(updated);
     });
   }
 

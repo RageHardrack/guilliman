@@ -1437,3 +1437,80 @@ describe('TaxService S2/S5 — el calendario SUNAT es el de Lima', () => {
     });
   });
 });
+
+describe('TaxService REIMBURSEMENT exclusion (AC30, AC31, D2)', () => {
+  let service: TaxService;
+  let prisma: PrismaService;
+
+  beforeEach(() => {
+    prisma = {
+      user: {
+        findUnique: vi.fn(),
+        update: vi.fn(),
+      },
+      transaction: {
+        findMany: vi.fn(),
+      },
+      recurringIncome: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      initialTaxCredit: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+    } as unknown as PrismaService;
+    service = new TaxService(prisma);
+  });
+
+  it('a stored REIMBURSEMENT row leaves the annual SUNAT projection byte-identical', async () => {
+    const userId = 'user-123';
+    const incomeRows = [
+      {
+        id: 'tx-inc',
+        type: 'INCOME',
+        amount: 6000,
+        taxCategory: 'FOURTH_CATEGORY_INCOME',
+        taxWithholdingAmount: 480,
+        account: { currency: 'PEN' },
+      },
+    ];
+    const reimbursementRow = {
+      id: 'tx-reimb',
+      type: 'REIMBURSEMENT',
+      amount: 500,
+      taxCategory: 'FOURTH_CATEGORY_INCOME',
+      taxWithholdingAmount: 40,
+      date: new Date('2026-03-10T12:00:00.000Z'),
+      account: { currency: 'USD' },
+      exchangeRate: 3.4,
+    };
+
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce(incomeRows)
+      .mockResolvedValueOnce([]);
+    const without = await service.calculateProjection(userId, 2026);
+
+    (prisma.transaction.findMany as any)
+      .mockResolvedValueOnce([...incomeRows, reimbursementRow])
+      .mockResolvedValueOnce([]);
+    const withReimbursement = await service.calculateProjection(userId, 2026);
+
+    expect(withReimbursement).toEqual(without);
+    expect(withReimbursement.grossFourthCategory).toBe(6000);
+  });
+
+  it('deductible queries filter type EXPENSE, so a REIMBURSEMENT never enters deductions', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([]);
+
+    await service.getDeductibleItems('user-123', 2026);
+
+    expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: 'user-123',
+          type: 'EXPENSE',
+          taxCategory: 'DEDUCTIBLE_EXPENSE_3UIT',
+        }),
+      }),
+    );
+  });
+});

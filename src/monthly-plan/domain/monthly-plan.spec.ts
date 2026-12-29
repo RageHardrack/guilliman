@@ -1282,3 +1282,91 @@ describe('monthly plan — spec-named D2/D4/D5 cases', () => {
     }
   });
 });
+
+describe('monthly plan — REIMBURSEMENT netting never touches income (AC30, D2)', () => {
+  it('nets the category actual by the reimbursed amount while every income total stays byte-identical', () => {
+    const categories = [category('cat-food', 'Comida')];
+    const budgets = [budget({ categoryId: 'cat-food', amount: 500 })];
+    const baseTransactions = [
+      transaction({
+        type: 'INCOME',
+        amount: 1000,
+        categoryId: null,
+        date: '2026-01-10T12:00:00.000Z',
+      }),
+      transaction({
+        categoryId: 'cat-food',
+        type: 'EXPENSE',
+        amount: 100,
+        date: '2026-01-12T12:00:00.000Z',
+      }),
+    ];
+    const reimbursement = transaction({
+      categoryId: 'cat-food',
+      type: 'REIMBURSEMENT',
+      amount: 30,
+      date: '2026-01-13T12:00:00.000Z',
+    });
+
+    const without = calculateMonthlyPlan(
+      params({ categories, budgets, transactions: baseTransactions }),
+    );
+    const withReimbursement = calculateMonthlyPlan(
+      params({
+        categories,
+        budgets,
+        transactions: [...baseTransactions, reimbursement],
+      }),
+    );
+
+    const foodLine = withReimbursement.categoryCommitments.lines.find(
+      (line) => line.key === 'cat-food',
+    )!;
+    expect(foodLine.actual).toBe(70);
+    expect(withReimbursement.categoryCommitments.totalActual).toBe(70);
+    expect(
+      without.categoryCommitments.lines.find((line) => line.key === 'cat-food')!
+        .actual,
+    ).toBe(100);
+
+    expect(withReimbursement.expectedIncome).toEqual(without.expectedIncome);
+    expect(withReimbursement.summary.expectedIncome).toBe(
+      without.summary.expectedIncome,
+    );
+    expect(withReimbursement.summary.actualIncome).toBe(
+      without.summary.actualIncome,
+    );
+    expect(withReimbursement.summary.actualIncome).toBe(1000);
+    expect(withReimbursement.summary.freeForUnforeseen).toBe(
+      without.summary.freeForUnforeseen,
+    );
+  });
+
+  it('nets an uncategorized reimbursement instead of counting it as extra spending', () => {
+    const report = calculateMonthlyPlan(
+      params({
+        categories: [category('cat-food', 'Comida')],
+        budgets: [budget({ categoryId: 'cat-food', amount: 500 })],
+        transactions: [
+          transaction({
+            categoryId: null,
+            type: 'EXPENSE',
+            amount: 50,
+            date: '2026-01-12T12:00:00.000Z',
+          }),
+          transaction({
+            categoryId: null,
+            type: 'REIMBURSEMENT',
+            amount: 20,
+            date: '2026-01-13T12:00:00.000Z',
+          }),
+        ],
+      }),
+    );
+
+    const uncategorized = report.categoryCommitments.lines.find(
+      (line) => line.key === '__uncategorized__',
+    )!;
+    expect(uncategorized.actual).toBe(30);
+  });
+});

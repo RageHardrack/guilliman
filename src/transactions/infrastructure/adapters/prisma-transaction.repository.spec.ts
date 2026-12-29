@@ -16,6 +16,7 @@ const row = {
   destinationAmount: null,
   exchangeRate: null,
   recurringIncomeId: null as string | null,
+  settlementId: null as string | null,
   type: 'EXPENSE',
   date: new Date('2026-11-01T00:00:00.000Z'),
   note: 'Supermercado',
@@ -268,6 +269,86 @@ describe('PrismaTransactionRepository', () => {
       });
       expect(prisma.transaction.delete).toHaveBeenCalledWith({
         where: { id: 'tx-1' },
+      });
+    });
+
+    it('reverts a REIMBURSEMENT credit on delete', async () => {
+      prisma.transaction.findFirst.mockResolvedValue({
+        ...row,
+        type: 'REIMBURSEMENT',
+        amount: 50,
+        settlementId: 'settlement-1',
+      });
+
+      const deleted = await repository.delete('tx-1', 'user-1');
+
+      expect(deleted).toBe(true);
+      expect(prisma.account.update).toHaveBeenCalledWith({
+        where: { id: 'acc-1' },
+        data: { balance: { decrement: 50 } },
+      });
+      expect(prisma.transaction.delete).toHaveBeenCalledWith({
+        where: { id: 'tx-1' },
+      });
+    });
+  });
+
+  describe('AC27/AC31 — REIMBURSEMENT credits the account and round-trips settlementId', () => {
+    it('create REIMBURSEMENT increments the account balance and stores settlementId', async () => {
+      prisma.transaction.create.mockResolvedValue({
+        ...row,
+        type: 'REIMBURSEMENT',
+        categoryId: 'cat-1',
+        settlementId: 'settlement-1',
+      });
+
+      const created = await repository.create({
+        ...validCreate,
+        type: 'REIMBURSEMENT' as const,
+        categoryId: 'cat-1',
+        settlementId: 'settlement-1',
+      });
+
+      expect(prisma.transaction.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'REIMBURSEMENT',
+          categoryId: 'cat-1',
+          settlementId: 'settlement-1',
+        }),
+      });
+      expect(prisma.account.update).toHaveBeenCalledWith({
+        where: { id: 'acc-1' },
+        data: { balance: { increment: 50 } },
+      });
+      expect(
+        (created.toJSON() as { settlementId?: string | null }).settlementId,
+      ).toBe('settlement-1');
+    });
+
+    it('update of a REIMBURSEMENT reverts the old credit and applies the new amount as a credit', async () => {
+      prisma.transaction.findFirst.mockResolvedValue({
+        ...row,
+        type: 'REIMBURSEMENT',
+        amount: 50,
+        settlementId: 'settlement-1',
+      });
+      prisma.transaction.update.mockResolvedValue({
+        ...row,
+        type: 'REIMBURSEMENT',
+        amount: 80,
+        settlementId: 'settlement-1',
+      });
+
+      await repository.update('tx-1', 'user-1', { amount: 80 });
+
+      // Old 50 credit reverted by decrement; new 80 credit applied by increment.
+      expect(prisma.account.update).toHaveBeenCalledWith({
+        where: { id: 'acc-1' },
+        data: { balance: { decrement: 50 } },
+      });
+      expect(prisma.account.update).toHaveBeenCalledWith({
+        where: { id: 'acc-1' },
+        data: { balance: { increment: 80 } },
       });
     });
   });

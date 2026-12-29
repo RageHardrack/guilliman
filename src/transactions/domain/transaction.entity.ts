@@ -26,6 +26,7 @@ export interface TransactionProps {
   destinationAmount?: number | null;
   exchangeRate?: number | null;
   recurringIncomeId?: string | null;
+  settlementId?: string | null;
   type: TransactionType;
   date: Date;
   note?: string | null;
@@ -70,6 +71,9 @@ export class Transaction {
   get recurringIncomeId(): string | null {
     return this.props.recurringIncomeId ?? null;
   }
+  get settlementId(): string | null {
+    return this.props.settlementId ?? null;
+  }
   get type(): TransactionType {
     return this.props.type;
   }
@@ -110,6 +114,7 @@ export class Transaction {
   toJSON(): TransactionProps {
     return {
       ...this.props,
+      settlementId: this.settlementId,
       taxPaymentConcept: this.taxPaymentConcept,
       taxPaymentPeriod: this.taxPaymentPeriod,
     };

@@ -124,6 +124,7 @@ export interface HouseholdBillView {
 }
 
 export interface HouseholdBalanceRow {
+  householdId: string;
   currency: string;
   counterpartyUserId: string;
   counterpartyName: string;
@@ -241,6 +242,24 @@ export interface UpdateBillInput {
   amount?: number;
   splitMethod?: SplitMethod;
   participants?: BillParticipantInput[];
+}
+
+export interface CreateSettlementInput {
+  amount: number;
+  paidAmount?: number | null;
+  paidCurrency?: string | null;
+  exchangeRate?: number | null;
+}
+
+export interface ConfirmSettlementInput {
+  creditorAccountId?: string | null;
+  debtorAccountId?: string | null;
+  debtorCategoryId?: string | null;
+  exchangeRate?: number | null;
+}
+
+export interface RejectSettlementInput {
+  reason?: string | null;
 }
 
 export interface SharedBillRecord {

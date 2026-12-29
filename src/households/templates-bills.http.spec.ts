@@ -1090,6 +1090,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       });
       expect(before.json()).toEqual([
         {
+          householdId,
           currency: 'USD',
           counterpartyUserId: member.id,
           counterpartyName: 'Member',
@@ -1324,6 +1325,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       expect(ownerBalances.statusCode).toBe(200);
       expect(ownerBalances.json()).toEqual([
         {
+          householdId,
           currency: 'EUR',
           counterpartyUserId: member.id,
           counterpartyName: 'Member',
@@ -1331,6 +1333,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
           theyOwe: 10,
         },
         {
+          householdId,
           currency: 'USD',
           counterpartyUserId: member.id,
           counterpartyName: 'Member',
@@ -1346,6 +1349,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       });
       expect(memberBalances.json()).toEqual([
         {
+          householdId,
           currency: 'EUR',
           counterpartyUserId: owner.id,
           counterpartyName: 'Owner',
@@ -1353,6 +1357,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
           theyOwe: 0,
         },
         {
+          householdId,
           currency: 'USD',
           counterpartyUserId: owner.id,
           counterpartyName: 'Owner',

@@ -1,5 +1,6 @@
 import type { RecurrenceFrequency } from '../../../common/domain/recurrence';
 import {
+  BillSettlementView,
   HouseholdBalanceRow,
   HouseholdBillView,
   HouseholdInvitationRecord,
@@ -7,6 +8,7 @@ import {
   HouseholdMembership,
   HouseholdSummary,
   MyInvitation,
+  SettlementStatus,
   SharedBillDetailRecord,
   SharedBillRecord,
   SharedBillStatus,
@@ -87,6 +89,42 @@ export interface UpdateBillAmountData {
   amount: number;
   splitMethod: SplitMethod;
   shares: Array<{ userId: string; amount: number }>;
+}
+
+export interface CreateSettlementRecordData {
+  billId: string;
+  shareId: string;
+  debtorUserId: string;
+  creditorUserId: string;
+  amount: number;
+  currency: string;
+  paidAmount: number | null;
+  paidCurrency: string | null;
+  exchangeRate: number | null;
+  status: SettlementStatus;
+  markedByUserId: string;
+  confirmedByUserId: string | null;
+  respondedAt: Date | null;
+}
+
+export interface ConfirmSettlementLedgerData {
+  creditorAccountId: string | null;
+  debtorAccountId: string | null;
+  debtorCategoryId: string | null;
+}
+
+export interface ConfirmSettlementRecordData {
+  settlementId: string;
+  creditorUserId: string;
+  ledger: ConfirmSettlementLedgerData | null;
+  /** undefined keeps the stored settlement exchangeRate; a number overrides it. */
+  exchangeRate?: number | null;
+}
+
+export interface RejectSettlementRecordData {
+  settlementId: string;
+  creditorUserId: string;
+  reason: string | null;
 }
 
 /**
@@ -202,4 +240,21 @@ export abstract class HouseholdRepositoryPort {
     billId: string,
     transactionId: string | null,
   ): Promise<void>;
+
+  abstract findSettlementById(
+    settlementId: string,
+  ): Promise<BillSettlementView | null>;
+  abstract accountBelongsToUser(
+    accountId: string,
+    userId: string,
+  ): Promise<boolean>;
+  abstract createSettlement(
+    data: CreateSettlementRecordData,
+  ): Promise<BillSettlementView>;
+  abstract confirmSettlement(
+    data: ConfirmSettlementRecordData,
+  ): Promise<BillSettlementView>;
+  abstract rejectSettlement(
+    data: RejectSettlementRecordData,
+  ): Promise<BillSettlementView>;
 }

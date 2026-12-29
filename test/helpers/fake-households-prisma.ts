@@ -93,9 +93,34 @@ export interface FakeTransactionRow {
   id: string;
   userId: string;
   accountId: string;
+  destinationAccountId: string | null;
+  categoryId: string | null;
   amount: number;
+  destinationAmount: number | null;
+  exchangeRate: number | null;
+  recurringIncomeId: string | null;
   type: string;
   date: Date;
+  note: string | null;
+  taxCategory: string;
+  taxDocumentType: string;
+  taxDocumentNumber: string | null;
+  taxWithholdingAmount: number;
+  taxDeductionType: string;
+  taxPaymentConcept: string | null;
+  taxPaymentPeriod: string | null;
+  settlementId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeAccountRow {
+  id: string;
+  userId: string;
+  name: string;
+  type: string;
+  currency: string;
+  balance: number;
 }
 
 export interface FakeSharedBillRow {
@@ -209,6 +234,7 @@ export class FakeHouseholdsPrisma {
   settlements: FakeSettlementRow[] = [];
   categories: FakeCategoryRow[] = [];
   transactions: FakeTransactionRow[] = [];
+  accounts: FakeAccountRow[] = [];
 
   private nextId(prefix: string): string {
     this.sequence += 1;
@@ -318,17 +344,36 @@ export class FakeHouseholdsPrisma {
     id: string;
     userId: string;
     accountId?: string;
+    categoryId?: string | null;
     amount?: number;
     type?: string;
     date?: Date;
+    settlementId?: string | null;
   }): FakeTransactionRow {
+    const now = new Date('2026-01-01T00:00:00.000Z');
     const row: FakeTransactionRow = {
       id: input.id,
       userId: input.userId,
       accountId: input.accountId ?? 'account-1',
+      destinationAccountId: null,
+      categoryId: input.categoryId ?? null,
       amount: input.amount ?? 100,
+      destinationAmount: null,
+      exchangeRate: null,
+      recurringIncomeId: null,
       type: input.type ?? 'EXPENSE',
-      date: input.date ?? new Date('2026-01-01T00:00:00.000Z'),
+      date: input.date ?? now,
+      note: null,
+      taxCategory: 'NONE',
+      taxDocumentType: 'NONE',
+      taxDocumentNumber: null,
+      taxWithholdingAmount: 0,
+      taxDeductionType: 'NONE',
+      taxPaymentConcept: null,
+      taxPaymentPeriod: null,
+      settlementId: input.settlementId ?? null,
+      createdAt: now,
+      updatedAt: now,
     };
     this.transactions.push(row);
     return row;
@@ -401,7 +446,13 @@ export class FakeHouseholdsPrisma {
     creditorUserId: string;
     amount: number;
     currency?: string;
+    paidAmount?: number | null;
+    paidCurrency?: string | null;
+    exchangeRate?: number | null;
     status?: FakeSettlementStatus;
+    markedByUserId?: string;
+    confirmedByUserId?: string | null;
+    rejectionReason?: string | null;
   }): FakeSettlementRow {
     const now = new Date('2026-01-01T00:00:00.000Z');
     const row: FakeSettlementRow = {
@@ -412,19 +463,39 @@ export class FakeHouseholdsPrisma {
       creditorUserId: input.creditorUserId,
       amount: input.amount,
       currency: input.currency ?? 'USD',
-      paidAmount: null,
-      paidCurrency: null,
-      exchangeRate: null,
+      paidAmount: input.paidAmount ?? null,
+      paidCurrency: input.paidCurrency ?? null,
+      exchangeRate: input.exchangeRate ?? null,
       status: input.status ?? 'PENDING',
-      markedByUserId: input.debtorUserId,
-      confirmedByUserId: null,
-      rejectionReason: null,
+      markedByUserId: input.markedByUserId ?? input.debtorUserId,
+      confirmedByUserId: input.confirmedByUserId ?? null,
+      rejectionReason: input.rejectionReason ?? null,
       markedAt: now,
       respondedAt: null,
       createdAt: now,
       updatedAt: now,
     };
     this.settlements.push(row);
+    return row;
+  }
+
+  seedAccount(input: {
+    id: string;
+    userId: string;
+    currency?: string;
+    balance?: number;
+    name?: string;
+    type?: string;
+  }): FakeAccountRow {
+    const row: FakeAccountRow = {
+      id: input.id,
+      userId: input.userId,
+      name: input.name ?? 'Account',
+      type: input.type ?? 'CHECKING',
+      currency: input.currency ?? 'USD',
+      balance: input.balance ?? 0,
+    };
+    this.accounts.push(row);
     return row;
   }
 
@@ -745,6 +816,80 @@ export class FakeHouseholdsPrisma {
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
       return found ? copy(found) : null;
+    },
+    create: async ({ data }: Args): Promise<FakeTransactionRow> => {
+      const now = new Date();
+      const type = String(data?.type ?? 'EXPENSE');
+      const row: FakeTransactionRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('tx'),
+        userId: String(data?.userId),
+        accountId: String(data?.accountId),
+        destinationAccountId:
+          (data?.destinationAccountId as string | null | undefined) ?? null,
+        categoryId:
+          (data?.categoryId as string | null | undefined) ?? null,
+        amount: Number(data?.amount),
+        destinationAmount:
+          (data?.destinationAmount as number | null | undefined) ??
+          (type === 'TRANSFER' ? Number(data?.amount) : null),
+        exchangeRate:
+          (data?.exchangeRate as number | null | undefined) ?? null,
+        recurringIncomeId:
+          (data?.recurringIncomeId as string | null | undefined) ?? null,
+        type,
+        date: data?.date instanceof Date ? data.date : now,
+        note: (data?.note as string | null | undefined) ?? null,
+        taxCategory: String(data?.taxCategory ?? 'NONE'),
+        taxDocumentType: String(data?.taxDocumentType ?? 'NONE'),
+        taxDocumentNumber:
+          (data?.taxDocumentNumber as string | null | undefined) ?? null,
+        taxWithholdingAmount: Number(data?.taxWithholdingAmount ?? 0),
+        taxDeductionType: String(data?.taxDeductionType ?? 'NONE'),
+        taxPaymentConcept:
+          (data?.taxPaymentConcept as string | null | undefined) ?? null,
+        taxPaymentPeriod:
+          (data?.taxPaymentPeriod as string | null | undefined) ?? null,
+        settlementId:
+          (data?.settlementId as string | null | undefined) ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.transactions.push(row);
+      return copy(row);
+    },
+  };
+
+  account = {
+    findFirst: async ({ where }: Args): Promise<FakeAccountRow | null> => {
+      const found = this.accounts.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
+    },
+    findUnique: async ({ where }: Args): Promise<FakeAccountRow | null> => {
+      const found = this.accounts.find((row) => row.id === where?.id);
+      return found ? copy(found) : null;
+    },
+    update: async ({ where, data }: Args): Promise<FakeAccountRow> => {
+      const found = this.accounts.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`Account ${String(where?.id)} not found`);
+      }
+      const balance = data?.balance as
+        | number
+        | { increment?: number; decrement?: number }
+        | undefined;
+      if (typeof balance === 'number') {
+        found.balance = balance;
+      } else if (balance && typeof balance === 'object') {
+        if (typeof balance.increment === 'number') {
+          found.balance += balance.increment;
+        }
+        if (typeof balance.decrement === 'number') {
+          found.balance -= balance.decrement;
+        }
+      }
+      return copy(found);
     },
   };
 
@@ -1107,6 +1252,26 @@ export class FakeHouseholdsPrisma {
       found.updatedAt = new Date();
       return copy(found);
     },
+    updateMany: async ({
+      where,
+      data,
+    }: Args): Promise<{ count: number }> => {
+      const rows = this.sharedBillShares.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      for (const found of rows) {
+        if (data) {
+          if (typeof data.amount === 'number') {
+            found.amount = data.amount;
+          }
+          if (typeof data.amountSettled === 'number') {
+            found.amountSettled = data.amountSettled;
+          }
+        }
+        found.updatedAt = new Date();
+      }
+      return { count: rows.length };
+    },
     delete: async ({ where }: Args): Promise<FakeSharedBillShareRow> => {
       const found = this.sharedBillShares.find((row) => row.id === where?.id);
       if (!found) {
@@ -1129,6 +1294,106 @@ export class FakeHouseholdsPrisma {
           matchesWhere(row as unknown as Record<string, unknown>, where),
         )
         .map(copy);
+    },
+    findFirst: async ({ where }: Args): Promise<FakeSettlementRow | null> => {
+      const found = this.settlements.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
+    },
+    findUnique: async ({ where }: Args): Promise<FakeSettlementRow | null> => {
+      const found = this.settlements.find((row) => row.id === where?.id);
+      return found ? copy(found) : null;
+    },
+    create: async ({ data }: Args): Promise<FakeSettlementRow> => {
+      const now = new Date();
+      const row: FakeSettlementRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('settlement'),
+        billId: String(data?.billId),
+        shareId: String(data?.shareId),
+        debtorUserId: String(data?.debtorUserId),
+        creditorUserId: String(data?.creditorUserId),
+        amount: Number(data?.amount),
+        currency: String(data?.currency ?? 'USD'),
+        paidAmount:
+          typeof data?.paidAmount === 'number' ? data.paidAmount : null,
+        paidCurrency:
+          typeof data?.paidCurrency === 'string' ? data.paidCurrency : null,
+        exchangeRate:
+          typeof data?.exchangeRate === 'number' ? data.exchangeRate : null,
+        status:
+          (data?.status as FakeSettlementStatus | undefined) ?? 'PENDING',
+        markedByUserId: String(data?.markedByUserId),
+        confirmedByUserId:
+          typeof data?.confirmedByUserId === 'string'
+            ? data.confirmedByUserId
+            : null,
+        rejectionReason:
+          typeof data?.rejectionReason === 'string'
+            ? data.rejectionReason
+            : null,
+        markedAt: data?.markedAt instanceof Date ? data.markedAt : now,
+        respondedAt:
+          data?.respondedAt instanceof Date ? data.respondedAt : null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.settlements.push(row);
+      return copy(row);
+    },
+    update: async ({ where, data }: Args): Promise<FakeSettlementRow> => {
+      const found = this.settlements.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`Settlement ${String(where?.id)} not found`);
+      }
+      if (data) {
+        const row = found as unknown as Record<string, unknown>;
+        for (const key of [
+          'status',
+          'confirmedByUserId',
+          'rejectionReason',
+          'respondedAt',
+          'exchangeRate',
+          'paidAmount',
+          'paidCurrency',
+          'markedByUserId',
+        ]) {
+          if (key in data) {
+            row[key] = data[key];
+          }
+        }
+      }
+      found.updatedAt = new Date();
+      return copy(found);
+    },
+    updateMany: async ({
+      where,
+      data,
+    }: Args): Promise<{ count: number }> => {
+      const rows = this.settlements.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      for (const found of rows) {
+        if (data) {
+          const row = found as unknown as Record<string, unknown>;
+          for (const key of [
+            'status',
+            'confirmedByUserId',
+            'rejectionReason',
+            'respondedAt',
+            'exchangeRate',
+            'paidAmount',
+            'paidCurrency',
+            'markedByUserId',
+          ]) {
+            if (key in data) {
+              row[key] = data[key];
+            }
+          }
+        }
+        found.updatedAt = new Date();
+      }
+      return { count: rows.length };
     },
   };
 

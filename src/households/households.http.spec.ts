@@ -1270,6 +1270,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       expect(balancesA.statusCode).toBe(200);
       expect(balancesA.json()).toEqual([
         {
+          householdId: householdA.id,
           currency: 'USD',
           counterpartyUserId: otherA.id,
           counterpartyName: 'Other A',
@@ -1307,6 +1308,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       });
       expect(balancesB.json()).toEqual([
         {
+          householdId: householdB.id,
           currency: 'USD',
           counterpartyUserId: otherB.id,
           counterpartyName: 'Other B',

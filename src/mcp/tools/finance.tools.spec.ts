@@ -264,6 +264,54 @@ describe('FinanceTools', () => {
     expect(parsed.total_income).toBe(1400);
   });
 
+  it('AC30/D2: a REIMBURSEMENT nets the 50/30/20 expense side and never changes income', async () => {
+    const baseRows = [
+      {
+        id: 'tx-inc',
+        type: 'INCOME',
+        amount: 10000,
+        date: new Date('2026-09-01'),
+      },
+      {
+        id: 'tx-exp',
+        type: 'EXPENSE',
+        amount: 4000,
+        date: new Date('2026-09-02'),
+        category: { budgetGroup: 'NEEDS', name: 'Alquiler' },
+      },
+    ];
+    const reimbursement = {
+      id: 'tx-reimb',
+      type: 'REIMBURSEMENT',
+      amount: 1000,
+      date: new Date('2026-09-03'),
+      category: { budgetGroup: 'NEEDS', name: 'Alquiler' },
+    };
+
+    (prisma.transaction.findMany as any).mockResolvedValue(baseRows);
+    const withoutReimbursement = JSON.parse(
+      (await tools.getBudgetAudit(mockAdmin, { period: '2026-09' }))
+        .content[0].text,
+    );
+
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      ...baseRows,
+      reimbursement,
+    ]);
+    const withReimbursement = JSON.parse(
+      (await tools.getBudgetAudit(mockAdmin, { period: '2026-09' }))
+        .content[0].text,
+    );
+
+    expect(withReimbursement.total_income).toBe(
+      withoutReimbursement.total_income,
+    );
+    expect(withReimbursement.total_income).toBe(10000);
+    expect(withReimbursement.rule_50_30_20.needs.actual_amount).toBe(3000);
+    expect(withReimbursement.total_expense).toBe(3000);
+    expect(withReimbursement.net_savings).toBe(7000);
+  });
+
   it('crea una transacción con trazabilidad fiscal 3 UIT', async () => {
     (prisma.account.findUnique as any).mockResolvedValue({
       id: 'acc-1',
@@ -440,6 +488,34 @@ describe('FinanceTools', () => {
     expect(parsed.transactions[2].amountPEN).toBeNull();
     // VES: su exchangeRate es VES/USD, no PEN (L3f): no convierte amountPEN
     expect(parsed.transactions[3].amountPEN).toBeNull();
+  });
+
+  it('AC31: list_transactions reports a REIMBURSEMENT as its own type, never as income', async () => {
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      {
+        id: 'tx-reimb',
+        date: new Date('2026-11-05'),
+        amount: 30,
+        type: 'REIMBURSEMENT',
+        note: 'Reembolso alquiler',
+        taxCategory: 'NONE',
+        taxDocumentType: 'NONE',
+        taxDocumentNumber: null,
+        exchangeRate: null,
+        accountId: 'acc-pen',
+        account: { currency: 'PEN' },
+        category: { name: 'Casa' },
+      },
+    ]);
+
+    const parsed = JSON.parse(
+      (await tools.listTransactions(mockAdmin, { period: '2026-11' }))
+        .content[0].text,
+    );
+
+    expect(parsed.count).toBe(1);
+    expect(parsed.transactions[0].type).toBe('REIMBURSEMENT');
+    expect(parsed.transactions[0].amount).toBe(30);
   });
 
   it('PRESERVE: an INCOME on a VES account keeps its caller rate and asks no SUNAT lookup', async () => {
@@ -804,7 +880,7 @@ describe('FinanceTools tique_get_cash_flow (S5)', () => {
     expect(prisma.transaction.findMany).toHaveBeenCalledWith({
       where: {
         userId: 'admin-123',
-        type: { in: ['INCOME', 'EXPENSE'] },
+        type: { in: ['INCOME', 'EXPENSE', 'REIMBURSEMENT'] },
         date: {
           gte: new Date(Date.UTC(2026, 9, 1)),
           lt: new Date(Date.UTC(2026, 11, 1)),
@@ -890,6 +966,49 @@ describe('FinanceTools tique_get_cash_flow (S5)', () => {
       net: 0,
       savingsRate: null,
       topCategories: [],
+    });
+  });
+
+  it('AC30/D2: a REIMBURSEMENT nets expense and category while income stays byte-identical', async () => {
+    const baseRows = [
+      income('tx-inc', '2026-11-05', 1000),
+      expense('tx-exp', '2026-11-10', 500, 'Restaurantes'),
+    ];
+    const reimbursement = {
+      ...expense('tx-reimb', '2026-11-15', 100, 'Restaurantes'),
+      type: 'REIMBURSEMENT',
+    };
+
+    (prisma.transaction.findMany as any).mockResolvedValue(baseRows);
+    const without = JSON.parse(
+      (
+        await tools.getCashFlow(admin, {
+          from_month: '2026-11',
+          to_month: '2026-11',
+        })
+      ).content[0].text,
+    ).months[0];
+
+    (prisma.transaction.findMany as any).mockResolvedValue([
+      ...baseRows,
+      reimbursement,
+    ]);
+    const withReimbursement = JSON.parse(
+      (
+        await tools.getCashFlow(admin, {
+          from_month: '2026-11',
+          to_month: '2026-11',
+        })
+      ).content[0].text,
+    ).months[0];
+
+    expect(withReimbursement.income).toBe(without.income);
+    expect(withReimbursement.income).toBe(1000);
+    expect(withReimbursement.expense).toBe(400);
+    expect(withReimbursement.net).toBe(600);
+    expect(withReimbursement.topCategories).toContainEqual({
+      category: 'Restaurantes',
+      amount: 400,
     });
   });
 

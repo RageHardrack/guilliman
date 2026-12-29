@@ -1,16 +1,25 @@
 import { Module } from '@nestjs/common';
 
 import { PrismaModule } from '../infrastructure/database/prisma/prisma.module';
+import { BillsService } from './application/bills.service';
 import { HouseholdsService } from './application/households.service';
 import { HouseholdAccessPolicy } from './application/household-access.policy';
+import { TemplatesService } from './application/templates.service';
 import { HouseholdRepositoryPort } from './application/ports/household.repository.port';
+import { BillsController } from './infrastructure/controllers/bills.controller';
 import { HouseholdsController } from './infrastructure/controllers/households.controller';
 import { InvitationsController } from './infrastructure/controllers/invitations.controller';
+import { TemplatesController } from './infrastructure/controllers/templates.controller';
 import { PrismaHouseholdRepository } from './infrastructure/adapters/prisma-household.repository';
 
 @Module({
   imports: [PrismaModule],
-  controllers: [HouseholdsController, InvitationsController],
+  controllers: [
+    HouseholdsController,
+    InvitationsController,
+    TemplatesController,
+    BillsController,
+  ],
   providers: [
     {
       provide: HouseholdRepositoryPort,
@@ -18,7 +27,15 @@ import { PrismaHouseholdRepository } from './infrastructure/adapters/prisma-hous
     },
     HouseholdAccessPolicy,
     HouseholdsService,
+    TemplatesService,
+    BillsService,
   ],
-  exports: [HouseholdRepositoryPort, HouseholdsService, HouseholdAccessPolicy],
+  exports: [
+    HouseholdRepositoryPort,
+    HouseholdsService,
+    HouseholdAccessPolicy,
+    TemplatesService,
+    BillsService,
+  ],
 })
 export class HouseholdsModule {}

@@ -810,6 +810,41 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       { method: 'DELETE', path: '/households/h1/invitations/inv-1' },
       { method: 'GET', path: '/households/h1/bills' },
       { method: 'GET', path: '/households/h1/balances' },
+      { method: 'GET', path: '/households/h1/templates' },
+      {
+        method: 'POST',
+        path: '/households/h1/templates',
+        payload: {
+          name: 'X',
+          estimatedAmount: 100,
+          nextDueDate: '2026-12-01T00:00:00.000Z',
+          payerUserId: 'u-target',
+        },
+      },
+      { method: 'PATCH', path: '/households/h1/templates/t1' },
+      { method: 'DELETE', path: '/households/h1/templates/t1' },
+      {
+        method: 'POST',
+        path: '/households/h1/templates/t1/confirm-period',
+        payload: { periodKey: '2026-12', amount: 100 },
+      },
+      {
+        method: 'POST',
+        path: '/households/h1/bills',
+        payload: { name: 'X', amount: 100, payerUserId: 'u-target' },
+      },
+      { method: 'GET', path: '/households/h1/bills/b1' },
+      { method: 'PATCH', path: '/households/h1/bills/b1' },
+      { method: 'POST', path: '/households/h1/bills/b1/void' },
+      {
+        method: 'POST',
+        path: '/households/h1/bills/b1/link-payer-transaction',
+        payload: { transactionId: 'tx-1' },
+      },
+      {
+        method: 'DELETE',
+        path: '/households/h1/bills/b1/link-payer-transaction',
+      },
     ];
 
     const authOnlyRoutes: Array<{
@@ -878,6 +913,142 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
 
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual(HOUSEHOLD_NOT_FOUND);
+    });
+  });
+
+  describe('Carry-forward (a) — a VOID bill never blocks remove or leave', () => {
+    it('allows removing a member whose only unsettled share belongs to a VOID bill', async () => {
+      const created = await createHousehold(app!, owner);
+      fake.seedHouseholdMember({
+        householdId: created.id,
+        userId: member.id,
+        role: 'MEMBER',
+        status: 'ACTIVE',
+      });
+      const bill = fake.seedBill({
+        householdId: created.id,
+        payerUserId: owner.id,
+        status: 'VOID',
+      });
+      fake.seedShare({
+        billId: bill.id,
+        userId: member.id,
+        amount: 50,
+        amountSettled: 0,
+      });
+
+      const removed = await app!.inject({
+        method: 'DELETE',
+        url: `${URL}/households/${created.id}/members/${member.id}`,
+        headers: authHeaders(owner),
+      });
+
+      expect(removed.statusCode).toBe(200);
+      expect(
+        fake.householdMembers.find((row) => row.userId === member.id)?.status,
+      ).toBe('REMOVED');
+    });
+
+    it('allows leaving when the only unsettled share belongs to a VOID bill', async () => {
+      const created = await createHousehold(app!, owner);
+      fake.seedHouseholdMember({
+        householdId: created.id,
+        userId: member.id,
+        role: 'MEMBER',
+        status: 'ACTIVE',
+      });
+      const bill = fake.seedBill({
+        householdId: created.id,
+        payerUserId: owner.id,
+        status: 'VOID',
+      });
+      fake.seedShare({
+        billId: bill.id,
+        userId: member.id,
+        amount: 50,
+        amountSettled: 0,
+      });
+
+      const left = await app!.inject({
+        method: 'POST',
+        url: `${URL}/households/${created.id}/leave`,
+        headers: authHeaders(member),
+      });
+
+      expect(left.statusCode).toBe(200);
+      expect(
+        fake.householdMembers.find((row) => row.userId === member.id)?.status,
+      ).toBe('REMOVED');
+    });
+  });
+
+  describe('Carry-forward (c) — valid bill list status/from/to filters', () => {
+    it('filters by status and by inclusive from/to bounds on createdAt', async () => {
+      const created = await createHousehold(app!, owner);
+      const open = fake.seedBill({
+        id: 'bill-open',
+        householdId: created.id,
+        payerUserId: owner.id,
+        status: 'OPEN',
+      });
+      const partial = fake.seedBill({
+        id: 'bill-partial',
+        householdId: created.id,
+        payerUserId: owner.id,
+        status: 'PARTIAL',
+      });
+      const settled = fake.seedBill({
+        id: 'bill-settled',
+        householdId: created.id,
+        payerUserId: owner.id,
+        status: 'SETTLED',
+      });
+      const voided = fake.seedBill({
+        id: 'bill-void',
+        householdId: created.id,
+        payerUserId: owner.id,
+        status: 'VOID',
+      });
+      open.createdAt = new Date('2026-01-01T00:00:00.000Z');
+      partial.createdAt = new Date('2026-01-15T12:00:00.000Z');
+      settled.createdAt = new Date('2026-02-01T00:00:00.000Z');
+      voided.createdAt = new Date('2026-01-15T00:00:00.000Z');
+
+      const byStatus = await app!.inject({
+        method: 'GET',
+        url: `${URL}/households/${created.id}/bills?status=PARTIAL`,
+        headers: authHeaders(owner),
+      });
+      expect(byStatus.statusCode).toBe(200);
+      expect(
+        (byStatus.json() as Array<{ id: string }>).map((row) => row.id),
+      ).toEqual(['bill-partial']);
+
+      const byRange = await app!.inject({
+        method: 'GET',
+        url:
+          `${URL}/households/${created.id}/bills` +
+          '?from=2026-01-15T00:00:00.000Z&to=2026-01-15T12:00:00.000Z',
+        headers: authHeaders(owner),
+      });
+      expect(byRange.statusCode).toBe(200);
+      expect(
+        (byRange.json() as Array<{ id: string }>)
+          .map((row) => row.id)
+          .sort(),
+      ).toEqual(['bill-partial', 'bill-void']);
+
+      const combined = await app!.inject({
+        method: 'GET',
+        url:
+          `${URL}/households/${created.id}/bills` +
+          '?status=OPEN&from=2026-01-01T00:00:00.000Z&to=2026-01-01T00:00:00.000Z',
+        headers: authHeaders(owner),
+      });
+      expect(combined.statusCode).toBe(200);
+      expect(
+        (combined.json() as Array<{ id: string }>).map((row) => row.id),
+      ).toEqual(['bill-open']);
     });
   });
 

@@ -14,9 +14,7 @@ import {
   Param,
   Patch,
   Post,
-  Query,
   UseGuards,
-  BadRequestException,
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
@@ -29,22 +27,6 @@ import { CreateInvitationDto } from '../dtos/create-invitation.dto';
 interface AuthenticatedUser {
   userId: string;
   email: string;
-}
-
-function parseOptionalDate(
-  field: 'from' | 'to',
-  value: string | undefined,
-): Date | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new BadRequestException(
-      `${field} must be a valid ISO 8601 date string`,
-    );
-  }
-  return parsed;
 }
 
 @ApiTags('Households')
@@ -167,28 +149,4 @@ export class HouseholdsController {
     );
   }
 
-  @Get(':id/bills')
-  @ApiOperation({ summary: 'List household bills with shares and settlements' })
-  async bills(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-    @Query('status') status?: string,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-  ) {
-    return this.householdsService.listBills(user.userId, id, {
-      status,
-      from: parseOptionalDate('from', from),
-      to: parseOptionalDate('to', to),
-    });
-  }
-
-  @Get(':id/balances')
-  @ApiOperation({ summary: 'Per-counterparty household balances' })
-  async balances(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-  ) {
-    return this.householdsService.listBalances(user.userId, id);
-  }
 }

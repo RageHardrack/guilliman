@@ -1,3 +1,5 @@
+import type { RecurrenceFrequency } from '../../common/domain/recurrence';
+
 export type HouseholdRole = 'OWNER' | 'MEMBER';
 export type MemberStatus = 'ACTIVE' | 'REMOVED';
 export type InvitationStatus =
@@ -127,4 +129,140 @@ export interface HouseholdBalanceRow {
   counterpartyName: string;
   youOwe: number;
   theyOwe: number;
+}
+
+export interface TemplateParticipantRecord {
+  id: string;
+  templateId: string;
+  userId: string;
+  splitValue: number | null;
+  categoryId: string | null;
+}
+
+export interface SharedBillTemplateRecord {
+  id: string;
+  householdId: string;
+  createdById: string;
+  name: string;
+  estimatedAmount: number;
+  currency: string;
+  frequency: RecurrenceFrequency;
+  customIntervalDays: number | null;
+  nextDueDate: Date;
+  isActive: boolean;
+  splitMethod: SplitMethod;
+  payerUserId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  participants: TemplateParticipantRecord[];
+}
+
+export interface SharedBillTemplateView {
+  id: string;
+  householdId: string;
+  createdById: string;
+  name: string;
+  estimatedAmount: number;
+  currency: string;
+  frequency: RecurrenceFrequency;
+  customIntervalDays: number | null;
+  nextDueDate: Date;
+  isActive: boolean;
+  splitMethod: SplitMethod;
+  payerUserId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  participants: Array<{
+    id: string;
+    templateId: string;
+    userId: string;
+    splitValue: number | null;
+    categoryId?: string | null;
+  }>;
+}
+
+export interface TemplateParticipantInput {
+  userId: string;
+  splitValue?: number | null;
+  categoryId?: string | null;
+}
+
+export interface CreateTemplateInput {
+  name: string;
+  estimatedAmount: number;
+  currency?: string;
+  frequency?: RecurrenceFrequency;
+  customIntervalDays?: number | null;
+  nextDueDate: Date;
+  splitMethod?: SplitMethod;
+  payerUserId: string;
+  participants: TemplateParticipantInput[];
+}
+
+export interface UpdateTemplateInput {
+  name?: string;
+  estimatedAmount?: number;
+  currency?: string;
+  frequency?: RecurrenceFrequency;
+  customIntervalDays?: number | null;
+  nextDueDate?: Date;
+  isActive?: boolean;
+  splitMethod?: SplitMethod;
+  payerUserId?: string;
+  participants?: TemplateParticipantInput[];
+}
+
+export interface BillParticipantInput {
+  userId: string;
+  splitValue?: number | null;
+}
+
+export interface CreateOneOffBillInput {
+  name: string;
+  amount: number;
+  currency?: string;
+  splitMethod?: SplitMethod;
+  payerUserId: string;
+  participants: BillParticipantInput[];
+  payerCategoryId?: string | null;
+  occurredAt?: Date;
+}
+
+export interface ConfirmPeriodInput {
+  periodKey: string;
+  amount: number;
+  splitMethod?: SplitMethod;
+  payerUserId?: string;
+  participants?: BillParticipantInput[];
+  payerCategoryId?: string | null;
+}
+
+export interface UpdateBillInput {
+  amount?: number;
+  splitMethod?: SplitMethod;
+  participants?: BillParticipantInput[];
+}
+
+export interface SharedBillRecord {
+  id: string;
+  householdId: string;
+  templateId: string | null;
+  createdById: string;
+  payerUserId: string;
+  name: string;
+  amount: number;
+  currency: string;
+  splitMethod: SplitMethod;
+  periodKey: string | null;
+  status: SharedBillStatus;
+  payerCategoryId: string | null;
+  payerTransactionId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SharedBillDetailRecord {
+  bill: SharedBillRecord;
+  shares: BillShareView[];
+  settlements: BillSettlementView[];
 }

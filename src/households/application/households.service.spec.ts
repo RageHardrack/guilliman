@@ -339,4 +339,33 @@ describe('HouseholdsService + PrismaHouseholdRepository (in-memory Prisma)', () 
       },
     ]);
   });
+
+  it('rounds balances half-up on the scaled value (4.975 -> 4.98)', async () => {
+    const created = await service.createHousehold(owner.id, 'Casa');
+    fake.seedHouseholdMember({
+      householdId: created.id,
+      userId: member.id,
+      role: 'MEMBER',
+    });
+    const bill = fake.seedBill({
+      householdId: created.id,
+      payerUserId: owner.id,
+    });
+    fake.seedShare({
+      billId: bill.id,
+      userId: member.id,
+      amount: 5,
+      amountSettled: 0.025,
+    });
+
+    expect(await service.listBalances(owner.id, created.id)).toEqual([
+      {
+        currency: 'USD',
+        counterpartyUserId: member.id,
+        counterpartyName: 'Member',
+        youOwe: 0,
+        theyOwe: 4.98,
+      },
+    ]);
+  });
 });

@@ -59,6 +59,43 @@ export interface FakeHouseholdInvitationRow {
 export interface FakeSharedBillTemplateRow {
   id: string;
   householdId: string;
+  createdById: string;
+  name: string;
+  estimatedAmount: number;
+  currency: string;
+  frequency: string;
+  customIntervalDays: number | null;
+  nextDueDate: Date;
+  isActive: boolean;
+  splitMethod: FakeSplitMethod;
+  payerUserId: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeTemplateParticipantRow {
+  id: string;
+  templateId: string;
+  userId: string;
+  splitValue: number | null;
+  categoryId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeCategoryRow {
+  id: string;
+  userId: string;
+  name: string;
+}
+
+export interface FakeTransactionRow {
+  id: string;
+  userId: string;
+  accountId: string;
+  amount: number;
+  type: string;
+  date: Date;
 }
 
 export interface FakeSharedBillRow {
@@ -166,9 +203,12 @@ export class FakeHouseholdsPrisma {
   householdMembers: FakeHouseholdMemberRow[] = [];
   householdInvitations: FakeHouseholdInvitationRow[] = [];
   sharedBillTemplates: FakeSharedBillTemplateRow[] = [];
+  templateParticipants: FakeTemplateParticipantRow[] = [];
   sharedBills: FakeSharedBillRow[] = [];
   sharedBillShares: FakeSharedBillShareRow[] = [];
   settlements: FakeSettlementRow[] = [];
+  categories: FakeCategoryRow[] = [];
+  transactions: FakeTransactionRow[] = [];
 
   private nextId(prefix: string): string {
     this.sequence += 1;
@@ -233,18 +273,71 @@ export class FakeHouseholdsPrisma {
     return row;
   }
 
-  seedTemplate(householdId: string): FakeSharedBillTemplateRow {
+  seedTemplate(
+    householdId: string,
+    input: Partial<
+      Omit<FakeSharedBillTemplateRow, 'id' | 'householdId'>
+    > = {},
+  ): FakeSharedBillTemplateRow {
+    const now = new Date('2026-01-01T00:00:00.000Z');
     const row: FakeSharedBillTemplateRow = {
-      id: this.nextId('template'),
+      id: input.id ?? this.nextId('template'),
       householdId,
+      createdById: input.createdById ?? 'seed-user',
+      name: input.name ?? 'Template',
+      estimatedAmount: input.estimatedAmount ?? 100,
+      currency: input.currency ?? 'USD',
+      frequency: input.frequency ?? 'MONTHLY',
+      customIntervalDays: input.customIntervalDays ?? null,
+      nextDueDate: input.nextDueDate ?? now,
+      isActive: input.isActive ?? true,
+      splitMethod: input.splitMethod ?? 'EQUAL',
+      payerUserId: input.payerUserId ?? 'seed-user',
+      createdAt: input.createdAt ?? now,
+      updatedAt: input.updatedAt ?? now,
     };
     this.sharedBillTemplates.push(row);
+    return row;
+  }
+
+  seedCategory(input: {
+    id: string;
+    userId: string;
+    name?: string;
+  }): FakeCategoryRow {
+    const row: FakeCategoryRow = {
+      id: input.id,
+      userId: input.userId,
+      name: input.name ?? 'Category',
+    };
+    this.categories.push(row);
+    return row;
+  }
+
+  seedTransaction(input: {
+    id: string;
+    userId: string;
+    accountId?: string;
+    amount?: number;
+    type?: string;
+    date?: Date;
+  }): FakeTransactionRow {
+    const row: FakeTransactionRow = {
+      id: input.id,
+      userId: input.userId,
+      accountId: input.accountId ?? 'account-1',
+      amount: input.amount ?? 100,
+      type: input.type ?? 'EXPENSE',
+      date: input.date ?? new Date('2026-01-01T00:00:00.000Z'),
+    };
+    this.transactions.push(row);
     return row;
   }
 
   seedBill(input: {
     id?: string;
     householdId: string;
+    templateId?: string | null;
     createdById?: string;
     payerUserId: string;
     name?: string;
@@ -255,12 +348,13 @@ export class FakeHouseholdsPrisma {
     status?: FakeBillStatus;
     payerCategoryId?: string | null;
     payerTransactionId?: string | null;
+    createdAt?: Date;
   }): FakeSharedBillRow {
     const now = new Date('2026-01-01T00:00:00.000Z');
     const row: FakeSharedBillRow = {
       id: input.id ?? this.nextId('bill'),
       householdId: input.householdId,
-      templateId: null,
+      templateId: input.templateId ?? null,
       createdById: input.createdById ?? input.payerUserId,
       payerUserId: input.payerUserId,
       name: input.name ?? 'Shared bill',
@@ -271,7 +365,7 @@ export class FakeHouseholdsPrisma {
       status: input.status ?? 'OPEN',
       payerCategoryId: input.payerCategoryId ?? null,
       payerTransactionId: input.payerTransactionId ?? null,
-      createdAt: now,
+      createdAt: input.createdAt ?? now,
       updatedAt: now,
     };
     this.sharedBills.push(row);
@@ -636,11 +730,189 @@ export class FakeHouseholdsPrisma {
     },
   };
 
+  category = {
+    findFirst: async ({ where }: Args): Promise<FakeCategoryRow | null> => {
+      const found = this.categories.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
+    },
+  };
+
+  transaction = {
+    findFirst: async ({ where }: Args): Promise<FakeTransactionRow | null> => {
+      const found = this.transactions.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
+    },
+  };
+
+  templateParticipant = {
+    findMany: async ({ where }: Args): Promise<FakeTemplateParticipantRow[]> => {
+      return this.templateParticipants
+        .filter((row) =>
+          matchesWhere(row as unknown as Record<string, unknown>, where),
+        )
+        .map(copy);
+    },
+    create: async ({ data }: Args): Promise<FakeTemplateParticipantRow> => {
+      const existing = this.templateParticipants.find(
+        (row) =>
+          row.templateId === data?.templateId &&
+          row.userId === data?.userId,
+      );
+      if (existing) {
+        const error = new Error('Unique constraint failed') as Error & {
+          code?: string;
+        };
+        error.code = 'P2002';
+        throw error;
+      }
+      const now = new Date();
+      const row: FakeTemplateParticipantRow = {
+        id: this.nextId('tp'),
+        templateId: String(data?.templateId),
+        userId: String(data?.userId),
+        splitValue:
+          typeof data?.splitValue === 'number' ? data.splitValue : null,
+        categoryId:
+          typeof data?.categoryId === 'string' ? data.categoryId : null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.templateParticipants.push(row);
+      return copy(row);
+    },
+    deleteMany: async ({ where }: Args): Promise<{ count: number }> => {
+      const before = this.templateParticipants.length;
+      this.templateParticipants = this.templateParticipants.filter(
+        (row) =>
+          !matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return { count: before - this.templateParticipants.length };
+    },
+  };
+
   sharedBillTemplate = {
     count: async ({ where }: Args): Promise<number> => {
       return this.sharedBillTemplates.filter((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       ).length;
+    },
+    findUnique: async ({
+      where,
+    }: Args): Promise<FakeSharedBillTemplateRow | null> => {
+      const found = this.sharedBillTemplates.find(
+        (row) => row.id === where?.id,
+      );
+      return found ? copy(found) : null;
+    },
+    findFirst: async ({
+      where,
+    }: Args): Promise<FakeSharedBillTemplateRow | null> => {
+      const found = this.sharedBillTemplates.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
+    },
+    findMany: async ({
+      where,
+      orderBy,
+    }: Args): Promise<FakeSharedBillTemplateRow[]> => {
+      let rows = this.sharedBillTemplates.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      if (orderBy?.createdAt) {
+        const sign = orderBy.createdAt === 'desc' ? -1 : 1;
+        rows = [...rows].sort(
+          (left, right) =>
+            (left.createdAt.getTime() - right.createdAt.getTime()) * sign,
+        );
+      }
+      return rows.map(copy);
+    },
+    create: async ({
+      data,
+    }: Args): Promise<FakeSharedBillTemplateRow> => {
+      const now = new Date();
+      const row: FakeSharedBillTemplateRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('template'),
+        householdId: String(data?.householdId),
+        createdById: String(data?.createdById),
+        name: String(data?.name),
+        estimatedAmount: Number(data?.estimatedAmount),
+        currency: typeof data?.currency === 'string' ? data.currency : 'USD',
+        frequency:
+          typeof data?.frequency === 'string' ? data.frequency : 'MONTHLY',
+        customIntervalDays:
+          typeof data?.customIntervalDays === 'number'
+            ? data.customIntervalDays
+            : null,
+        nextDueDate:
+          data?.nextDueDate instanceof Date
+            ? data.nextDueDate
+            : new Date(String(data?.nextDueDate)),
+        isActive: typeof data?.isActive === 'boolean' ? data.isActive : true,
+        splitMethod:
+          (data?.splitMethod as FakeSplitMethod | undefined) ?? 'EQUAL',
+        payerUserId: String(data?.payerUserId),
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.sharedBillTemplates.push(row);
+      return copy(row);
+    },
+    update: async ({
+      where,
+      data,
+    }: Args): Promise<FakeSharedBillTemplateRow> => {
+      const found = this.sharedBillTemplates.find(
+        (row) => row.id === where?.id,
+      );
+      if (!found) {
+        throw new Error(`SharedBillTemplate ${String(where?.id)} not found`);
+      }
+      if (data) {
+        const row = found as unknown as Record<string, unknown>;
+        for (const key of [
+          'name',
+          'estimatedAmount',
+          'currency',
+          'frequency',
+          'customIntervalDays',
+          'nextDueDate',
+          'isActive',
+          'splitMethod',
+          'payerUserId',
+        ]) {
+          if (key in data) {
+            row[key] = data[key];
+          }
+        }
+      }
+      found.updatedAt = new Date();
+      return copy(found);
+    },
+    delete: async ({ where }: Args): Promise<FakeSharedBillTemplateRow> => {
+      const found = this.sharedBillTemplates.find(
+        (row) => row.id === where?.id,
+      );
+      if (!found) {
+        throw new Error(`SharedBillTemplate ${String(where?.id)} not found`);
+      }
+      this.templateParticipants = this.templateParticipants.filter(
+        (row) => row.templateId !== found.id,
+      );
+      for (const bill of this.sharedBills) {
+        if (bill.templateId === found.id) {
+          bill.templateId = null;
+        }
+      }
+      this.sharedBillTemplates = this.sharedBillTemplates.filter(
+        (row) => row.id !== found.id,
+      );
+      return copy(found);
     },
   };
 
@@ -649,6 +921,20 @@ export class FakeHouseholdsPrisma {
       return this.sharedBills.filter((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       ).length;
+    },
+    findUnique: async ({
+      where,
+    }: Args): Promise<FakeSharedBillRow | null> => {
+      const found = this.sharedBills.find((row) => row.id === where?.id);
+      return found ? copy(found) : null;
+    },
+    findFirst: async ({
+      where,
+    }: Args): Promise<FakeSharedBillRow | null> => {
+      const found = this.sharedBills.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
     },
     findMany: async ({
       where,
@@ -666,6 +952,106 @@ export class FakeHouseholdsPrisma {
       }
       return rows.map(copy);
     },
+    create: async ({ data }: Args): Promise<FakeSharedBillRow> => {
+      const templateId =
+        typeof data?.templateId === 'string' ? data.templateId : null;
+      const periodKey =
+        typeof data?.periodKey === 'string' ? data.periodKey : null;
+      if (templateId && periodKey) {
+        const existing = this.sharedBills.find(
+          (row) =>
+            row.templateId === templateId && row.periodKey === periodKey,
+        );
+        if (existing) {
+          const error = new Error('Unique constraint failed') as Error & {
+            code?: string;
+          };
+          error.code = 'P2002';
+          throw error;
+        }
+      }
+      const now = new Date();
+      const createdAt =
+        data?.createdAt instanceof Date ? data.createdAt : now;
+      const row: FakeSharedBillRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('bill'),
+        householdId: String(data?.householdId),
+        templateId,
+        createdById: String(data?.createdById),
+        payerUserId: String(data?.payerUserId),
+        name: String(data?.name),
+        amount: Number(data?.amount),
+        currency: typeof data?.currency === 'string' ? data.currency : 'USD',
+        splitMethod:
+          (data?.splitMethod as FakeSplitMethod | undefined) ?? 'EQUAL',
+        periodKey,
+        status: (data?.status as FakeBillStatus | undefined) ?? 'OPEN',
+        payerCategoryId:
+          typeof data?.payerCategoryId === 'string'
+            ? data.payerCategoryId
+            : null,
+        payerTransactionId:
+          typeof data?.payerTransactionId === 'string'
+            ? data.payerTransactionId
+            : null,
+        createdAt,
+        updatedAt: now,
+      };
+      this.sharedBills.push(row);
+      return copy(row);
+    },
+    update: async ({ where, data }: Args): Promise<FakeSharedBillRow> => {
+      const found = this.sharedBills.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`SharedBill ${String(where?.id)} not found`);
+      }
+      if (data) {
+        const row = found as unknown as Record<string, unknown>;
+        for (const key of [
+          'amount',
+          'splitMethod',
+          'status',
+          'payerCategoryId',
+          'payerTransactionId',
+          'templateId',
+          'name',
+          'currency',
+        ]) {
+          if (key in data) {
+            row[key] = data[key];
+          }
+        }
+      }
+      found.updatedAt = new Date();
+      return copy(found);
+    },
+    updateMany: async ({
+      where,
+      data,
+    }: Args): Promise<{ count: number }> => {
+      const rows = this.sharedBills.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      for (const found of rows) {
+        if (data) {
+          const row = found as unknown as Record<string, unknown>;
+          for (const key of [
+            'amount',
+            'splitMethod',
+            'status',
+            'payerCategoryId',
+            'payerTransactionId',
+            'templateId',
+          ]) {
+            if (key in data) {
+              row[key] = data[key];
+            }
+          }
+        }
+        found.updatedAt = new Date();
+      }
+      return { count: rows.length };
+    },
   };
 
   sharedBillShare = {
@@ -675,6 +1061,64 @@ export class FakeHouseholdsPrisma {
           matchesWhere(row as unknown as Record<string, unknown>, where),
         )
         .map(copy);
+    },
+    create: async ({ data }: Args): Promise<FakeSharedBillShareRow> => {
+      const existing = this.sharedBillShares.find(
+        (row) =>
+          row.billId === data?.billId && row.userId === data?.userId,
+      );
+      if (existing) {
+        const error = new Error('Unique constraint failed') as Error & {
+          code?: string;
+        };
+        error.code = 'P2002';
+        throw error;
+      }
+      const now = new Date();
+      const row: FakeSharedBillShareRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('share'),
+        billId: String(data?.billId),
+        userId: String(data?.userId),
+        amount: Number(data?.amount),
+        amountSettled:
+          typeof data?.amountSettled === 'number' ? data.amountSettled : 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.sharedBillShares.push(row);
+      return copy(row);
+    },
+    update: async ({
+      where,
+      data,
+    }: Args): Promise<FakeSharedBillShareRow> => {
+      const found = this.sharedBillShares.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`SharedBillShare ${String(where?.id)} not found`);
+      }
+      if (data) {
+        if (typeof data.amount === 'number') {
+          found.amount = data.amount;
+        }
+        if (typeof data.amountSettled === 'number') {
+          found.amountSettled = data.amountSettled;
+        }
+      }
+      found.updatedAt = new Date();
+      return copy(found);
+    },
+    delete: async ({ where }: Args): Promise<FakeSharedBillShareRow> => {
+      const found = this.sharedBillShares.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`SharedBillShare ${String(where?.id)} not found`);
+      }
+      this.settlements = this.settlements.filter(
+        (settlement) => settlement.shareId !== found.id,
+      );
+      this.sharedBillShares = this.sharedBillShares.filter(
+        (row) => row.id !== found.id,
+      );
+      return copy(found);
     },
   };
 

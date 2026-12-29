@@ -1,3 +1,4 @@
+import type { RecurrenceFrequency } from '../../../common/domain/recurrence';
 import {
   HouseholdBalanceRow,
   HouseholdBillView,
@@ -6,6 +7,12 @@ import {
   HouseholdMembership,
   HouseholdSummary,
   MyInvitation,
+  SharedBillDetailRecord,
+  SharedBillRecord,
+  SharedBillStatus,
+  SharedBillTemplateRecord,
+  SharedBillTemplateView,
+  SplitMethod,
 } from '../../domain/household.entity';
 
 export interface CreateHouseholdData {
@@ -23,6 +30,63 @@ export interface BillListFilter {
   status?: string;
   from?: Date;
   to?: Date;
+}
+
+export interface TemplateParticipantData {
+  userId: string;
+  splitValue: number | null;
+  categoryId: string | null;
+}
+
+export interface CreateTemplateRecordData {
+  householdId: string;
+  createdById: string;
+  name: string;
+  estimatedAmount: number;
+  currency: string;
+  frequency: RecurrenceFrequency;
+  customIntervalDays: number | null;
+  nextDueDate: Date;
+  isActive: boolean;
+  splitMethod: SplitMethod;
+  payerUserId: string;
+  participants: TemplateParticipantData[];
+}
+
+export interface UpdateTemplateRecordData {
+  name?: string;
+  estimatedAmount?: number;
+  currency?: string;
+  frequency?: RecurrenceFrequency;
+  customIntervalDays?: number | null;
+  nextDueDate?: Date;
+  isActive?: boolean;
+  splitMethod?: SplitMethod;
+  payerUserId?: string;
+  participants?: TemplateParticipantData[];
+}
+
+export interface CreateBillRecordData {
+  householdId: string;
+  templateId: string | null;
+  createdById: string;
+  payerUserId: string;
+  name: string;
+  amount: number;
+  currency: string;
+  splitMethod: SplitMethod;
+  periodKey: string | null;
+  status: SharedBillStatus;
+  payerCategoryId: string | null;
+  createdAt?: Date;
+  shares: Array<{ userId: string; amount: number; amountSettled: number }>;
+}
+
+export interface UpdateBillAmountData {
+  billId: string;
+  amount: number;
+  splitMethod: SplitMethod;
+  shares: Array<{ userId: string; amount: number }>;
 }
 
 /**
@@ -98,4 +162,44 @@ export abstract class HouseholdRepositoryPort {
     userId: string,
     householdId: string,
   ): Promise<HouseholdBalanceRow[]>;
+
+  abstract categoryBelongsToUser(
+    categoryId: string,
+    userId: string,
+  ): Promise<boolean>;
+  abstract transactionBelongsToUser(
+    transactionId: string,
+    userId: string,
+  ): Promise<boolean>;
+
+  abstract listTemplates(
+    householdId: string,
+    viewerUserId: string,
+  ): Promise<SharedBillTemplateView[]>;
+  abstract findTemplateById(
+    templateId: string,
+  ): Promise<SharedBillTemplateRecord | null>;
+  abstract createTemplate(
+    data: CreateTemplateRecordData,
+  ): Promise<SharedBillTemplateRecord>;
+  abstract updateTemplate(
+    templateId: string,
+    data: UpdateTemplateRecordData,
+  ): Promise<SharedBillTemplateRecord>;
+  abstract deleteTemplate(templateId: string): Promise<void>;
+
+  abstract createBill(data: CreateBillRecordData): Promise<SharedBillRecord>;
+  abstract findBillDetailRecord(
+    billId: string,
+  ): Promise<SharedBillDetailRecord | null>;
+  abstract findBillView(
+    billId: string,
+    viewerUserId: string,
+  ): Promise<HouseholdBillView | null>;
+  abstract updateBillAmount(data: UpdateBillAmountData): Promise<void>;
+  abstract voidBill(billId: string): Promise<void>;
+  abstract setPayerTransaction(
+    billId: string,
+    transactionId: string | null,
+  ): Promise<void>;
 }

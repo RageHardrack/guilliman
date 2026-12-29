@@ -13,9 +13,7 @@ type CreateBody = Parameters<TransactionsController['create']>[1] & {
   taxPaymentPeriod?: string | null;
 };
 type UpdateBody = Record<string, unknown>;
-type CreatedTransaction = Awaited<
-  ReturnType<TransactionsController['create']>
->;
+type CreatedTransaction = Awaited<ReturnType<TransactionsController['create']>>;
 
 const user = { userId: 'user-1' };
 

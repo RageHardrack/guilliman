@@ -36,9 +36,7 @@ describe('GitHubHttpReleasesClient (S4)', () => {
       .mockResolvedValue(jsonResponse(RELEASE_JSON));
     const client = new GitHubHttpReleasesClient();
 
-    const release = await client.fetchLatestRelease(
-      'RageHardrack/guilliman',
-    );
+    const release = await client.fetchLatestRelease('RageHardrack/guilliman');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
@@ -60,8 +58,7 @@ describe('GitHubHttpReleasesClient (S4)', () => {
       draft: false,
       prerelease: false,
       publishedAt: '2026-12-28T18:00:00Z',
-      htmlUrl:
-        'https://github.com/RageHardrack/guilliman/releases/tag/v0.19.0',
+      htmlUrl: 'https://github.com/RageHardrack/guilliman/releases/tag/v0.19.0',
       authorLogin: 'RageHardrack',
       authorAvatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
     });

@@ -118,9 +118,7 @@ describe('SunatRateProvider', () => {
     it('answers null when a 200 carries no usable compra', async () => {
       vi.stubGlobal(
         'fetch',
-        vi
-          .fn()
-          .mockResolvedValue(respond({ origen: 'SUNAT', venta: 3.404 })),
+        vi.fn().mockResolvedValue(respond({ origen: 'SUNAT', venta: 3.404 })),
       );
 
       await expect(

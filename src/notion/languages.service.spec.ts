@@ -1,5 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConfigService } from '@nestjs/config';
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
 import { LanguagesService } from './languages.service';
 
 describe('LanguagesService', () => {

@@ -60,9 +60,9 @@ describe('PrismaAnnouncedReleaseStore (S1, S2)', () => {
     announcedRelease.create.mockRejectedValue(failure);
     const store = new PrismaAnnouncedReleaseStore(prisma);
 
-    await expect(
-      store.claim('RageHardrack/guilliman', 'v0.19.0'),
-    ).rejects.toBe(failure);
+    await expect(store.claim('RageHardrack/guilliman', 'v0.19.0')).rejects.toBe(
+      failure,
+    );
   });
 
   it('deletes the marker for the repository and tag', async () => {

@@ -292,8 +292,8 @@ describe('FinanceTools', () => {
 
     (prisma.transaction.findMany as any).mockResolvedValue(baseRows);
     const withoutReimbursement = JSON.parse(
-      (await tools.getBudgetAudit(mockAdmin, { period: '2026-09' }))
-        .content[0].text,
+      (await tools.getBudgetAudit(mockAdmin, { period: '2026-09' })).content[0]
+        .text,
     );
 
     (prisma.transaction.findMany as any).mockResolvedValue([
@@ -301,8 +301,8 @@ describe('FinanceTools', () => {
       reimbursement,
     ]);
     const withReimbursement = JSON.parse(
-      (await tools.getBudgetAudit(mockAdmin, { period: '2026-09' }))
-        .content[0].text,
+      (await tools.getBudgetAudit(mockAdmin, { period: '2026-09' })).content[0]
+        .text,
     );
 
     expect(withReimbursement.total_income).toBe(
@@ -2112,9 +2112,7 @@ describe('FinanceTools tique_get_monthly_plan (T3)', () => {
 
     const householdMember = {
       findMany: vi.fn(
-        async (
-          args: { where?: { userId?: string; status?: string } } = {},
-        ) =>
+        async (args: { where?: { userId?: string; status?: string } } = {}) =>
           data.householdMembers.filter(
             (row) =>
               (args.where?.userId === undefined ||

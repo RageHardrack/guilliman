@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
-import type { ModuleMetadata } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import type { ModuleMetadata } from '@nestjs/common';
 import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 
 import { describe, expect, it } from 'vitest';

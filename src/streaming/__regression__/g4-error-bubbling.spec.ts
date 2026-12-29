@@ -13,8 +13,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { registerBodyParsers } from '../../body-parsers';
 import { StreamProvider } from '../domain/stream-provider';
-import { StreamingDomainError } from '../domain/streaming-domain-error';
 import { ActHoldGate } from '../application/services/act-hold-gate';
+import { StreamingDomainError } from '../domain/streaming-domain-error';
 import { InMemoryDedupeStore } from '../application/services/in-memory-dedupe.store';
 import { StreamEventDedupeStore } from '../application/ports/stream-event-dedupe.port';
 import { StreamEventPublisher } from '../application/ports/stream-event-publisher.port';

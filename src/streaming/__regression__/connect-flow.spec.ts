@@ -16,12 +16,6 @@ import {
 import { toStreamConnectionView } from '../infrastructure/dtos/stream-connection-view.dto';
 import { ConnectStreamPlatformUseCase } from '../application/use-cases/connect-stream-platform.use-case';
 import { AesGcmStreamSecretCipher } from '../infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
-import {
-  OAuthAppToken,
-  OAuthTokenSet,
-  OAuthCodeExchangeInput,
-  StreamOAuthClient,
-} from '../application/ports/stream-oauth-client.port';
 import { StreamOAuthCallbackController } from '../infrastructure/controllers/stream-oauth-callback.controller';
 import {
   TwitchOAuthClient,
@@ -31,6 +25,12 @@ import {
   SaveStreamConnectionData,
   StreamConnectionRepository,
 } from '../application/ports/stream-connection.repository.port';
+import {
+  OAuthAppToken,
+  OAuthTokenSet,
+  OAuthCodeExchangeInput,
+  StreamOAuthClient,
+} from '../application/ports/stream-oauth-client.port';
 import {
   CreateStreamProviderData,
   StreamProviderRepository,

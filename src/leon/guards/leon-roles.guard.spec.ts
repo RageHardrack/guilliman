@@ -1,5 +1,6 @@
-import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { ExecutionContext } from '@nestjs/common';
+
 import { LeonRole } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,21 +36,27 @@ describe('LeonRolesGuard', () => {
   });
 
   it('should deny access if user is missing or app is not LEON', () => {
-    vi.mocked(reflector.getAllAndOverride).mockReturnValueOnce([LeonRole.ADMIN]);
+    vi.mocked(reflector.getAllAndOverride).mockReturnValueOnce([
+      LeonRole.ADMIN,
+    ]);
     const context = createMockContext({ role: 'ADMIN', app: 'TIQUE' });
 
     expect(guard.canActivate(context)).toBe(false);
   });
 
   it('should deny access if user does not have the required LeonRole', () => {
-    vi.mocked(reflector.getAllAndOverride).mockReturnValueOnce([LeonRole.ADMIN]);
+    vi.mocked(reflector.getAllAndOverride).mockReturnValueOnce([
+      LeonRole.ADMIN,
+    ]);
     const context = createMockContext({ role: 'USER', app: 'LEON' });
 
     expect(guard.canActivate(context)).toBe(false);
   });
 
   it('should allow access if user has the required LeonRole and app: LEON', () => {
-    vi.mocked(reflector.getAllAndOverride).mockReturnValueOnce([LeonRole.ADMIN]);
+    vi.mocked(reflector.getAllAndOverride).mockReturnValueOnce([
+      LeonRole.ADMIN,
+    ]);
     const context = createMockContext({ role: 'ADMIN', app: 'LEON' });
 
     expect(guard.canActivate(context)).toBe(true);

@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
 
 const MIGRATION_PATH = join(
   __dirname,
@@ -23,7 +23,9 @@ describe('announced_releases migration (S1)', () => {
     expect(sql).toMatch(/"id" TEXT NOT NULL/);
     expect(sql).toMatch(/"repository" TEXT NOT NULL/);
     expect(sql).toMatch(/"tag" TEXT NOT NULL/);
-    expect(sql).toMatch(/"announcedAt" TIMESTAMP\(3\) NOT NULL DEFAULT CURRENT_TIMESTAMP/);
+    expect(sql).toMatch(
+      /"announcedAt" TIMESTAMP\(3\) NOT NULL DEFAULT CURRENT_TIMESTAMP/,
+    );
     expect(sql).toMatch(
       /CREATE UNIQUE INDEX "announced_releases_repository_tag_key" ON "announced_releases"\("repository", "tag"\);/,
     );

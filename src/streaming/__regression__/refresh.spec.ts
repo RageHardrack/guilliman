@@ -4,14 +4,14 @@ import { Platform } from '../domain/platform';
 import { StreamProvider } from '../domain/stream-provider';
 import { StreamConnection } from '../domain/stream-connection';
 import { StreamPlatformSwitch } from '../application/services/platform-switch.service';
+import { AesGcmStreamSecretCipher } from '../infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
+import { RefreshStreamCredentialUseCase } from '../application/use-cases/refresh-stream-credential.use-case';
 import {
   OAuthAppToken,
   OAuthTokenProfile,
   OAuthRequestError,
   StreamOAuthClient,
 } from '../application/ports/stream-oauth-client.port';
-import { AesGcmStreamSecretCipher } from '../infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
-import { RefreshStreamCredentialUseCase } from '../application/use-cases/refresh-stream-credential.use-case';
 import {
   CreateStreamProviderData,
   StreamProviderRepository,

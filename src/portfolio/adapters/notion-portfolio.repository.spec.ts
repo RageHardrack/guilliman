@@ -1,8 +1,9 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { NotionPortfolioRepository } from './notion-portfolio.repository';
+import { Test, TestingModule } from '@nestjs/testing';
+
 import { NOTION_CLIENT } from '../../notion/notion.module';
 import { LanguagesService } from '../../notion/languages.service';
+import { NotionPortfolioRepository } from './notion-portfolio.repository';
 
 describe('NotionPortfolioRepository', () => {
   let repository: NotionPortfolioRepository;
@@ -55,7 +56,9 @@ describe('NotionPortfolioRepository', () => {
       ],
     }).compile();
 
-    repository = module.get<NotionPortfolioRepository>(NotionPortfolioRepository);
+    repository = module.get<NotionPortfolioRepository>(
+      NotionPortfolioRepository,
+    );
   });
 
   it('should be defined', () => {
@@ -94,7 +97,9 @@ describe('NotionPortfolioRepository', () => {
       expect(projects).toHaveLength(1);
       expect(projects[0].Language).toBe('es');
       expect(projects[0].TranslationSlug).toBe('project-1-en');
-      expect(mockNotion.pages.retrieve).toHaveBeenCalledWith({ page_id: 'proj-en-id' });
+      expect(mockNotion.pages.retrieve).toHaveBeenCalledWith({
+        page_id: 'proj-en-id',
+      });
     });
 
     it('should include language relation filter when lang code is resolved', async () => {
@@ -103,7 +108,9 @@ describe('NotionPortfolioRepository', () => {
 
       await repository.findProjects('projects-block-id', 'en');
 
-      expect(mockLanguagesService.getLanguageIdByCode).toHaveBeenCalledWith('en');
+      expect(mockLanguagesService.getLanguageIdByCode).toHaveBeenCalledWith(
+        'en',
+      );
       expect(mockNotion.databases.query).toHaveBeenCalledWith({
         database_id: 'projects-block-id',
         filter: {

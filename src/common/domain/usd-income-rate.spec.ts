@@ -15,9 +15,9 @@ describe('needsSunatBuyRate (S3)', () => {
   });
 
   it('never applies to EXPENSE, TRANSFER or REIMBURSEMENT', () => {
-    expect(needsSunatBuyRate({ ...usd, type: 'EXPENSE', exchangeRate: null })).toBe(
-      false,
-    );
+    expect(
+      needsSunatBuyRate({ ...usd, type: 'EXPENSE', exchangeRate: null }),
+    ).toBe(false);
     expect(
       needsSunatBuyRate({ ...usd, type: 'TRANSFER', exchangeRate: null }),
     ).toBe(false);

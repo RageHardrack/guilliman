@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LeonRostersController } from './leon-rosters.controller';
+
 import { LeonRostersService } from './leon-rosters.service';
+import { LeonRostersController } from './leon-rosters.controller';
 
 describe('LeonRostersController', () => {
   let controller: LeonRostersController;

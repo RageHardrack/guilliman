@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+
 import { PortfolioController } from './portfolio.controller';
 import { PortfolioService } from '../application/portfolio.service';
 
@@ -53,7 +54,9 @@ describe('PortfolioController', () => {
 
       await controller.getProjectDetail('my-proj');
 
-      expect(mockPortfolioService.getProjectDetail).toHaveBeenCalledWith('my-proj');
+      expect(mockPortfolioService.getProjectDetail).toHaveBeenCalledWith(
+        'my-proj',
+      );
     });
   });
 });

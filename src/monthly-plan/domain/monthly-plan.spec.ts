@@ -1373,7 +1373,6 @@ describe('monthly plan — REIMBURSEMENT netting never touches income (AC30, D2)
   });
 });
 
-
 describe('monthly plan — shared template parity (D13, AC45–AC49)', () => {
   /** A shared bill fixture: the row also carries the fields Tique's API serves. */
   type SharedBillFixture = MonthlyPlanSharedBill & {

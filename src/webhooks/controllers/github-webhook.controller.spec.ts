@@ -4,9 +4,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { GithubWebhookController } from './github-webhook.controller';
 import { DiscordNotificationService } from '../../discord/services/discord-notification.service';
+import { InMemoryAnnouncedReleaseStore } from '../../../test/helpers/fake-announced-release.store';
 import { AnnounceReleaseUseCase } from '../../releases/application/use-cases/announce-release.use-case';
 import { DiscordReleaseNotifier } from '../../releases/infrastructure/adapters/discord-release.notifier';
-import { InMemoryAnnouncedReleaseStore } from '../../../test/helpers/fake-announced-release.store';
 import type {
   GitHubReleasePayload,
   GitHubWorkflowRunPayload,
@@ -303,9 +303,7 @@ describe('GithubWebhookController', () => {
     );
 
     expect(notificationService.sendEmbed).not.toHaveBeenCalled();
-    expect(
-      announcedStore.has('RageHardrack/tique', 'v1.1.0'),
-    ).toBe(false);
+    expect(announcedStore.has('RageHardrack/tique', 'v1.1.0')).toBe(false);
     expect(result).toEqual({ status: 'ignored', action: 'created' });
   });
 
@@ -335,9 +333,7 @@ describe('GithubWebhookController', () => {
       mockReleasePayload,
     );
     expect(first).toEqual({ status: 'error', message: 'dispatch_failed' });
-    expect(
-      announcedStore.has('RageHardrack/tique', 'v1.1.0'),
-    ).toBe(false);
+    expect(announcedStore.has('RageHardrack/tique', 'v1.1.0')).toBe(false);
 
     const second = await controller.handleGithubWebhook(
       'release',
@@ -357,9 +353,7 @@ describe('GithubWebhookController', () => {
       mockReleasePayload,
     );
     expect(first).toEqual({ status: 'error', message: 'Discord down' });
-    expect(
-      announcedStore.has('RageHardrack/tique', 'v1.1.0'),
-    ).toBe(false);
+    expect(announcedStore.has('RageHardrack/tique', 'v1.1.0')).toBe(false);
 
     const second = await controller.handleGithubWebhook(
       'release',

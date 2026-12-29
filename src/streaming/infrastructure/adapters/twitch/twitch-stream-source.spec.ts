@@ -113,9 +113,7 @@ describe('TwitchStreamSource (D2: one adapter per platform)', () => {
   it('delegates ingest to the ingest use case', async () => {
     const { source, ingest } = buildSource();
 
-    await expect(
-      source.ingest?.({}),
-    ).resolves.toEqual({ status: 'processed' });
+    await expect(source.ingest?.({})).resolves.toEqual({ status: 'processed' });
     expect(ingest.execute).toHaveBeenCalledWith(
       expect.objectContaining({
         platform: 'twitch',

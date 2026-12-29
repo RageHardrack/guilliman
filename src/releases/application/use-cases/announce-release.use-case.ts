@@ -1,8 +1,9 @@
-import type { EmbedBuilder } from 'discord.js';
 import { Injectable, Logger } from '@nestjs/common';
 
-import { AnnouncedReleaseStore } from '../ports/announced-release.store.port';
+import type { EmbedBuilder } from 'discord.js';
+
 import { ReleaseNotifier } from '../ports/release-notifier.port';
+import { AnnouncedReleaseStore } from '../ports/announced-release.store.port';
 
 export type AnnounceReleaseOutcome =
   | { readonly status: 'announced' }

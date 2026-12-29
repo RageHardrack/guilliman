@@ -1,7 +1,7 @@
 import type { EmbedBuilder } from 'discord.js';
 
-import { AnnouncedReleaseStore } from '../../src/releases/application/ports/announced-release.store.port';
 import { ReleaseNotifier } from '../../src/releases/application/ports/release-notifier.port';
+import { AnnouncedReleaseStore } from '../../src/releases/application/ports/announced-release.store.port';
 
 function markerKey(repository: string, tag: string): string {
   return `${repository}\u0000${tag}`;

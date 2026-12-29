@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TwitchApiClient } from './twitch-api.client';
 import { StreamSubscription } from '../../../domain/stream-subscription';
-import { StreamSubscriptionRepository } from '../../../application/ports/stream-subscription.repository.port';
 import { StreamSubscriptionManager } from '../../../application/ports/subscription-manager.port';
+import { StreamSubscriptionRepository } from '../../../application/ports/stream-subscription.repository.port';
 import {
   TWITCH_DESIRED_SUBSCRIPTIONS,
   TwitchEventSubSubscriptionManager,

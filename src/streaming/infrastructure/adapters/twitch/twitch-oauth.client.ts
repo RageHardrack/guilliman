@@ -37,8 +37,18 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 /** Refresh an app token a minute early so a slim margin never expires mid-call. */
 const APP_TOKEN_SAFETY_MS = 60_000;
 
+/**
+ * The slice of `fetch` this client calls. Bun's global `fetch` also carries a
+ * `preconnect` namespace on top of this signature, so the dependency is typed
+ * as the call shape a hand-written double can satisfy without a cast.
+ */
+type FetchImpl = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
+
 export interface TwitchOAuthClientOptions {
-  fetchImpl?: typeof fetch;
+  fetchImpl?: FetchImpl;
   now?: () => number;
   timeoutMs?: number;
   logger?: { warn(message: string): void };
@@ -77,7 +87,7 @@ export class TwitchOAuthClient extends StreamOAuthClient {
     { accessToken: string; expiresAt: number }
   >();
 
-  private readonly fetchImpl: typeof fetch;
+  private readonly fetchImpl: FetchImpl;
   private readonly now: () => number;
   private readonly timeoutMs: number;
   private readonly logger: { warn(message: string): void };

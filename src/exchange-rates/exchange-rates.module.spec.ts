@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
+import type { ModuleMetadata } from '@nestjs/common';
 import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 
 import { describe, expect, it } from 'vitest';
@@ -18,7 +19,9 @@ const rateRow = () => ({
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
 });
 
-const registeredCrons = async (imports: unknown[]): Promise<string[]> => {
+type ModuleImports = NonNullable<ModuleMetadata['imports']>;
+
+const registeredCrons = async (imports: ModuleImports): Promise<string[]> => {
   const moduleRef = await Test.createTestingModule({
     imports: [
       ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),

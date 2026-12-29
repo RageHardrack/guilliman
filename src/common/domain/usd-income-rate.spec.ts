@@ -10,24 +10,21 @@ const date = new Date('2026-11-16T12:00:00.000Z');
 
 describe('needsSunatBuyRate (S3)', () => {
   it('applies to an INCOME on a USD account that carries no rate yet', () => {
-    expect(needsSunatBuyRate({ ...usd, date, exchangeRate: undefined })).toBe(
-      true,
-    );
-    expect(needsSunatBuyRate({ ...usd, date, exchangeRate: null })).toBe(true);
+    expect(needsSunatBuyRate({ ...usd, exchangeRate: undefined })).toBe(true);
+    expect(needsSunatBuyRate({ ...usd, exchangeRate: null })).toBe(true);
   });
 
   it('never applies to EXPENSE, TRANSFER or REIMBURSEMENT', () => {
     expect(
-      needsSunatBuyRate({ ...usd, type: 'EXPENSE', date, exchangeRate: null }),
+      needsSunatBuyRate({ ...usd, type: 'EXPENSE', exchangeRate: null }),
     ).toBe(false);
     expect(
-      needsSunatBuyRate({ ...usd, type: 'TRANSFER', date, exchangeRate: null }),
+      needsSunatBuyRate({ ...usd, type: 'TRANSFER', exchangeRate: null }),
     ).toBe(false);
     expect(
       needsSunatBuyRate({
         ...usd,
         type: 'REIMBURSEMENT',
-        date,
         exchangeRate: null,
       }),
     ).toBe(false);
@@ -38,7 +35,6 @@ describe('needsSunatBuyRate (S3)', () => {
       needsSunatBuyRate({
         accountCurrency: 'VES',
         type: 'INCOME',
-        date,
         exchangeRate: null,
       }),
     ).toBe(false);
@@ -46,7 +42,6 @@ describe('needsSunatBuyRate (S3)', () => {
       needsSunatBuyRate({
         accountCurrency: 'PEN',
         type: 'INCOME',
-        date,
         exchangeRate: null,
       }),
     ).toBe(false);
@@ -57,13 +52,12 @@ describe('needsSunatBuyRate (S3)', () => {
       needsSunatBuyRate({
         accountCurrency: null,
         type: 'INCOME',
-        date,
         exchangeRate: null,
       }),
     ).toBe(false);
-    expect(
-      needsSunatBuyRate({ type: 'INCOME', date, exchangeRate: null }),
-    ).toBe(false);
+    expect(needsSunatBuyRate({ type: 'INCOME', exchangeRate: null })).toBe(
+      false,
+    );
   });
 });
 

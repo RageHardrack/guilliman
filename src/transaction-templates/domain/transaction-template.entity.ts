@@ -107,9 +107,7 @@ export class TransactionTemplate {
     this.destinationAccountId = props.destinationAccountId ?? null;
     this.categoryId = props.categoryId ?? null;
     this.defaultAmount =
-      props.defaultAmount === undefined
-        ? null
-        : (props.defaultAmount as number | null);
+      props.defaultAmount === undefined ? null : props.defaultAmount;
     this.note = props.note ?? null;
     this.lastUsedAt = props.lastUsedAt ?? null;
     this.createdAt = props.createdAt;

@@ -20,12 +20,8 @@ const RELEASE_JSON = {
   },
 };
 
-function jsonResponse(body: unknown, ok = true, status = 200): Response {
-  return {
-    ok,
-    status,
-    json: async () => body,
-  } as Response;
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status });
 }
 
 describe('GitHubHttpReleasesClient (S4)', () => {
@@ -40,9 +36,7 @@ describe('GitHubHttpReleasesClient (S4)', () => {
       .mockResolvedValue(jsonResponse(RELEASE_JSON));
     const client = new GitHubHttpReleasesClient();
 
-    const release = await client.fetchLatestRelease(
-      'RageHardrack/guilliman',
-    );
+    const release = await client.fetchLatestRelease('RageHardrack/guilliman');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
@@ -64,8 +58,7 @@ describe('GitHubHttpReleasesClient (S4)', () => {
       draft: false,
       prerelease: false,
       publishedAt: '2026-12-28T18:00:00Z',
-      htmlUrl:
-        'https://github.com/RageHardrack/guilliman/releases/tag/v0.19.0',
+      htmlUrl: 'https://github.com/RageHardrack/guilliman/releases/tag/v0.19.0',
       authorLogin: 'RageHardrack',
       authorAvatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
     });
@@ -73,7 +66,7 @@ describe('GitHubHttpReleasesClient (S4)', () => {
 
   it('rejects non-success HTTP statuses such as 403 or 404', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      jsonResponse({ message: 'Not Found' }, false, 404),
+      jsonResponse({ message: 'Not Found' }, 404),
     );
     const client = new GitHubHttpReleasesClient();
 
@@ -83,13 +76,13 @@ describe('GitHubHttpReleasesClient (S4)', () => {
   });
 
   it('rejects a non-JSON body', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => {
-        throw new SyntaxError('Unexpected token < in JSON');
-      },
-    } as Response);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Object.assign(new Response(null, { status: 200 }), {
+        json: async (): Promise<never> => {
+          throw new SyntaxError('Unexpected token < in JSON');
+        },
+      }),
+    );
     const client = new GitHubHttpReleasesClient();
 
     await expect(

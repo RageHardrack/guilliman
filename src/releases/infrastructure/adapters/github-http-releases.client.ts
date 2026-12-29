@@ -14,9 +14,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isOptionalNullableString(
   value: unknown,
 ): value is string | null | undefined {
-  return (
-    value === undefined || value === null || typeof value === 'string'
-  );
+  return value === undefined || value === null || typeof value === 'string';
 }
 
 /**
@@ -93,11 +91,12 @@ export function parseGitHubLatestRelease(
  */
 @Injectable()
 export class GitHubHttpReleasesClient extends GitHubReleasesClient {
-  async fetchLatestRelease(
-    repository: string,
-  ): Promise<GitHubLatestRelease> {
+  async fetchLatestRelease(repository: string): Promise<GitHubLatestRelease> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), GITHUB_RELEASE_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => controller.abort(),
+      GITHUB_RELEASE_TIMEOUT_MS,
+    );
 
     try {
       const response = await fetch(

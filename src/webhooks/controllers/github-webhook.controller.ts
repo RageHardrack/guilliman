@@ -15,8 +15,8 @@ import {
 import { GithubSignatureGuard } from '../guards/github-signature.guard';
 import { ReleaseEmbedBuilder } from '../../discord/builders/release-embed.builder';
 import { WorkflowEmbedBuilder } from '../../discord/builders/workflow-embed.builder';
-import { AnnounceReleaseUseCase } from '../../releases/application/use-cases/announce-release.use-case';
 import { DiscordNotificationService } from '../../discord/services/discord-notification.service';
+import { AnnounceReleaseUseCase } from '../../releases/application/use-cases/announce-release.use-case';
 import type {
   GitHubReleasePayload,
   GitHubWorkflowRunPayload,

@@ -171,7 +171,7 @@ const buildApp = async (): Promise<Harness> => {
     published,
     dedupe,
     gate,
-    subs,
+    subs: { markRevoked, deleteByProvider },
     reconcileExecute,
     setProvider: (p) => {
       providerRow = p;
@@ -193,7 +193,7 @@ const buildApp = async (): Promise<Harness> => {
   };
 };
 
-const signedNotification = (overrides: Record<string, unknown> = {}) => {
+const signedNotification = (overrides: Record<string, string> = {}) => {
   const rawBody = notificationFixture('chat-message');
   const signed = signWebhook({
     rawBody,

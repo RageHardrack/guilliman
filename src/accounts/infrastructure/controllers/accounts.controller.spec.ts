@@ -174,6 +174,7 @@ describe('AccountsController', () => {
       balance: 0,
       currency: 'PEN',
       paymentDueDay: 10,
+      sortOrder: 0,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

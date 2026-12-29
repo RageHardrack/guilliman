@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
+import { DiscordNotificationService } from '../../../discord/services/discord-notification.service';
 import {
   ReleaseNotification,
   ReleaseNotifier,
 } from '../../application/ports/release-notifier.port';
-import { DiscordNotificationService } from '../../../discord/services/discord-notification.service';
 
 /** Discord adapter behind the `ReleaseNotifier` application port. */
 @Injectable()

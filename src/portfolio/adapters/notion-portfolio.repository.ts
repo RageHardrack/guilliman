@@ -4,8 +4,8 @@ import { Injectable, Inject } from '@nestjs/common';
 import { Client } from '@notionhq/client';
 
 import { NOTION_CLIENT } from '../../notion/notion.module';
-import { LanguagesService } from '../../notion/languages.service';
 import { ContentBlock } from '../../blog/domain/blog.types';
+import { LanguagesService } from '../../notion/languages.service';
 import { PortfolioRepositoryPort } from '../domain/portfolio-repository.port';
 import {
   IProject,

@@ -109,7 +109,7 @@ describe('OAuth redirect URI (S7: the connect flow)', () => {
       'kick',
       'http://localhost:1355/api/v1/streaming/oauth/callback/kick',
     ],
-  ])('derives %s + %s as %s', (baseUrl, platform, expected) => {
+  ] as const)('derives %s + %s as %s', (baseUrl, platform, expected) => {
     expect(deriveOAuthRedirectUri(baseUrl, platform)).toBe(expected);
   });
 

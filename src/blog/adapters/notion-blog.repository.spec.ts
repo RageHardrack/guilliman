@@ -1,7 +1,8 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { NotionBlogRepository } from './notion-blog.repository';
+import { Test, TestingModule } from '@nestjs/testing';
+
 import { NOTION_CLIENT } from '../../notion/notion.module';
+import { NotionBlogRepository } from './notion-blog.repository';
 import { LanguagesService } from '../../notion/languages.service';
 
 describe('NotionBlogRepository', () => {
@@ -106,7 +107,9 @@ describe('NotionBlogRepository', () => {
 
       await repository.findAll('en');
 
-      expect(mockLanguagesService.getLanguageIdByCode).toHaveBeenCalledWith('en');
+      expect(mockLanguagesService.getLanguageIdByCode).toHaveBeenCalledWith(
+        'en',
+      );
       expect(mockNotion.databases.query).toHaveBeenCalledWith(
         expect.objectContaining({
           filter: {
@@ -147,7 +150,9 @@ describe('NotionBlogRepository', () => {
       expect(post.Slug).toBe('post-1');
       expect(post.Language).toBe('es');
       expect(post.TranslationSlug).toBe('post-1-en');
-      expect(mockNotion.pages.retrieve).toHaveBeenCalledWith({ page_id: 'page-trans-id' });
+      expect(mockNotion.pages.retrieve).toHaveBeenCalledWith({
+        page_id: 'page-trans-id',
+      });
     });
 
     it('should not query translation page if Translations relation is empty', async () => {

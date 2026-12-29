@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+
 import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
-import { CreateLeonRosterDto, UpdateLeonRosterDto } from './dtos/leon-roster.dto';
+import {
+  CreateLeonRosterDto,
+  UpdateLeonRosterDto,
+} from './dtos/leon-roster.dto';
 
 @Injectable()
 export class LeonRostersService {
@@ -40,7 +44,11 @@ export class LeonRostersService {
     });
   }
 
-  async updateRoster(userId: string, rosterId: string, dto: UpdateLeonRosterDto) {
+  async updateRoster(
+    userId: string,
+    rosterId: string,
+    dto: UpdateLeonRosterDto,
+  ) {
     await this.getRoster(userId, rosterId);
 
     return this.prisma.leonRoster.update({

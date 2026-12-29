@@ -1,11 +1,11 @@
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const THIS_DIR = dirname(fileURLToPath(import.meta.url));
+const THIS_DIR = __dirname;
 const REPO_ROOT = join(THIS_DIR, '..', '..', '..');
 const SCRIPT_PATH = join(REPO_ROOT, 'scripts', 'create-user.ts');
 const CLI_MODULE_PATH = join(THIS_DIR, 'create-user-cli.ts');

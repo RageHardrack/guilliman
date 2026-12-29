@@ -45,6 +45,7 @@ const buildClient = (
   platform: 'twitch',
   scopes: ['user:read:chat', 'bits:read'],
   pkce: 'none',
+  rotatesRefreshToken: true,
   authorizationUrl: vi.fn(
     (request: { state: string; redirectUri: string }) => ({
       authorizeUrl: `https://id.twitch.tv/oauth2/authorize?client_id=twitch-client-id-1234&state=${request.state}&redirect_uri=${encodeURIComponent(request.redirectUri)}`,
@@ -73,6 +74,7 @@ const buildUseCase = (
     clients?: StreamOAuthClient[];
     connectionRepository?: Partial<StreamConnectionRepository>;
     publicBaseUrl?: string | null;
+    reconcileExecute?: ReturnType<typeof vi.fn>;
   } = {},
 ) => {
   const { provider: providerRow = provider(), clients = [buildClient()] } =
@@ -88,6 +90,7 @@ const buildUseCase = (
     upsert,
     rotateTokens: vi.fn(),
     markState: vi.fn(),
+    revoke: vi.fn(),
     deleteById: vi.fn(),
     ...options.connectionRepository,
   };

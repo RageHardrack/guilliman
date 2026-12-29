@@ -2058,6 +2058,9 @@ describe('FinanceTools tique_get_monthly_plan (T3)', () => {
     savingsGoals: Row[];
     loans: Row[];
     transactions: Row[];
+    householdMembers: Row[];
+    sharedTemplates: Record<string, unknown>[];
+    sharedBills: Record<string, unknown>[];
   }
 
   function fixture(overrides: Partial<Fixture> = {}): Fixture {
@@ -2071,6 +2074,9 @@ describe('FinanceTools tique_get_monthly_plan (T3)', () => {
       savingsGoals: [],
       loans: [],
       transactions: [],
+      householdMembers: [],
+      sharedTemplates: [],
+      sharedBills: [],
       ...overrides,
     };
   }
@@ -2096,6 +2102,49 @@ describe('FinanceTools tique_get_monthly_plan (T3)', () => {
       transactions: scopedFindMany(data.transactions),
     };
 
+    const householdMember = {
+      findMany: vi.fn(
+        async (
+          args: { where?: { userId?: string; status?: string } } = {},
+        ) =>
+          data.householdMembers.filter(
+            (row) =>
+              (args.where?.userId === undefined ||
+                row.userId === args.where.userId) &&
+              (args.where?.status === undefined ||
+                row.status === args.where.status),
+          ),
+      ),
+    };
+    const householdIdsOf = (args: {
+      where?: { householdId?: { in?: string[] } | string };
+    }): string[] => {
+      const filter = args.where?.householdId;
+      if (!filter) return [];
+      if (typeof filter === 'string') return [filter];
+      return filter.in ?? [];
+    };
+    const sharedBillTemplate = {
+      findMany: vi.fn(
+        async (args: { where?: { householdId?: { in?: string[] } } } = {}) => {
+          const ids = householdIdsOf(args);
+          return data.sharedTemplates.filter((row) =>
+            ids.includes(String(row.householdId)),
+          );
+        },
+      ),
+    };
+    const sharedBill = {
+      findMany: vi.fn(
+        async (args: { where?: { householdId?: { in?: string[] } } } = {}) => {
+          const ids = householdIdsOf(args);
+          return data.sharedBills.filter((row) =>
+            ids.includes(String(row.householdId)),
+          );
+        },
+      ),
+    };
+
     const prisma = {
       user: {
         findUnique: vi.fn().mockResolvedValue({ timezone: data.timezone }),
@@ -2108,6 +2157,9 @@ describe('FinanceTools tique_get_monthly_plan (T3)', () => {
       savingsGoal: { findMany: finders.savingsGoals },
       loan: { findMany: finders.loans },
       transaction: { findMany: finders.transactions },
+      householdMember,
+      sharedBillTemplate,
+      sharedBill,
     } as unknown as PrismaService;
 
     const getExchangeRates = {
@@ -2302,6 +2354,147 @@ describe('FinanceTools tique_get_monthly_plan (T3)', () => {
         },
       },
     });
+  });
+
+  it('includes the shared template share in the MCP monthly plan parity fixture (D13, AC46–AC49)', async () => {
+    const parity = fixture({
+      timezone: 'UTC',
+      accounts: [
+        {
+          id: `${admin.id}-acc-usd`,
+          userId: admin.id,
+          name: 'Interbank USD',
+          type: 'CHECKING',
+          currency: 'USD',
+          paymentDueDay: null,
+        },
+      ],
+      categories: [
+        {
+          id: `${admin.id}-cat-rent`,
+          userId: admin.id,
+          name: 'Alquiler',
+          type: 'EXPENSE',
+        },
+      ],
+      budgets: [
+        {
+          id: `${admin.id}-bud-rent`,
+          userId: admin.id,
+          categoryId: `${admin.id}-cat-rent`,
+          amount: 800,
+          currency: 'USD',
+          period: 'MONTHLY',
+        },
+      ],
+      subscriptions: [
+        {
+          id: `${admin.id}-sub-rent`,
+          userId: admin.id,
+          accountId: `${admin.id}-acc-usd`,
+          categoryId: `${admin.id}-cat-rent`,
+          name: 'Servicios',
+          amount: 700,
+          currency: 'USD',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-05T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+      recurringIncomes: [
+        {
+          id: `${admin.id}-ri-main`,
+          userId: admin.id,
+          accountId: `${admin.id}-acc-usd`,
+          categoryId: null,
+          name: 'Sueldo',
+          amount: 2000,
+          isEstimated: false,
+          currency: 'USD',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-01T12:00:00.000Z'),
+          isActive: true,
+        },
+      ],
+      transactions: [
+        {
+          id: `${admin.id}-tx-exp`,
+          userId: admin.id,
+          accountId: `${admin.id}-acc-usd`,
+          destinationAccountId: null,
+          categoryId: `${admin.id}-cat-rent`,
+          amount: 1000,
+          destinationAmount: null,
+          exchangeRate: null,
+          recurringIncomeId: null,
+          type: 'EXPENSE',
+          date: new Date('2026-01-10T12:00:00.000Z'),
+        },
+        {
+          id: `${admin.id}-tx-reimb`,
+          userId: admin.id,
+          accountId: `${admin.id}-acc-usd`,
+          destinationAccountId: null,
+          categoryId: `${admin.id}-cat-rent`,
+          amount: 250,
+          destinationAmount: null,
+          exchangeRate: null,
+          recurringIncomeId: null,
+          type: 'REIMBURSEMENT',
+          date: new Date('2026-01-11T12:00:00.000Z'),
+        },
+      ],
+      householdMembers: [
+        {
+          id: `${admin.id}-m-1`,
+          userId: admin.id,
+          householdId: 'h-1',
+          status: 'ACTIVE',
+        },
+      ],
+      sharedTemplates: [
+        {
+          id: 't-rent',
+          householdId: 'h-1',
+          name: 'Alquiler compartido',
+          estimatedAmount: 2700,
+          currency: 'USD',
+          frequency: 'MONTHLY',
+          customIntervalDays: null,
+          nextDueDate: new Date('2026-01-05T12:00:00.000Z'),
+          isActive: true,
+          splitMethod: 'EQUAL',
+          payerUserId: admin.id,
+          participants: [
+            {
+              userId: admin.id,
+              splitValue: null,
+              categoryId: `${admin.id}-cat-rent`,
+            },
+            { userId: 'u-2', splitValue: null, categoryId: null },
+            { userId: 'u-3', splitValue: null, categoryId: null },
+          ],
+        },
+      ],
+      sharedBills: [],
+    });
+
+    const { tools } = build(parity);
+    const parsed = JSON.parse(
+      (
+        await tools.getMonthlyPlan(admin, {
+          period: '2026-01',
+          base_currency: 'USD',
+        })
+      ).content[0].text,
+    );
+
+    expect(parsed.summary.fixedAndBudgeted).toBe(900);
+    expect(parsed.summary.freeForUnforeseen).toBe(1100);
+    expect(parsed.sections.category_commitments.totalPlanned).toBe(900);
+    expect(parsed.sections.category_commitments.totalActual).toBe(750);
   });
 
   it('scopes every read to the token owner: a second user rows never change the payload', async () => {

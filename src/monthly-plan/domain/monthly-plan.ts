@@ -26,9 +26,12 @@ import {
   expandRecurrenceInMonth,
   resolvePlanTimeZone,
 } from './recurrence-expansion';
+import { SplitCalculator } from '../../households/domain/split-calculator';
 
 export type SupportedCurrency = 'USD' | 'PEN' | 'VES';
-export type PlanWarning = 'SUBSCRIPTIONS_EXCEED_BUDGET';
+export type PlanWarning =
+  | 'SUBSCRIPTIONS_EXCEED_BUDGET'
+  | 'SHARED_SHARES_EXCEED_BUDGET';
 
 /** USD-relative rate table, the shape `GET /api/v1/exchange-rates` serves. */
 export interface ExchangeRates {
@@ -152,6 +155,41 @@ export interface MonthlyPlanLoan {
   payments?: MonthlyPlanLoanPayment[] | null;
 }
 
+export interface MonthlyPlanSharedParticipant {
+  userId: string;
+  splitValue?: number | null;
+  categoryId?: string | null;
+}
+
+export interface MonthlyPlanSharedTemplate {
+  id: string;
+  name: string;
+  estimatedAmount: number;
+  currency?: string | null;
+  frequency?: RecurrenceFrequency | null;
+  customIntervalDays?: number | null;
+  nextDueDate: Date | string | null | undefined;
+  isActive: boolean;
+  splitMethod: 'EQUAL' | 'PERCENT' | 'FIXED' | 'SHARES';
+  payerUserId: string;
+  participants: MonthlyPlanSharedParticipant[];
+}
+
+export interface MonthlyPlanSharedBillShare {
+  userId: string;
+  amount: number;
+}
+
+export interface MonthlyPlanSharedBill {
+  id: string;
+  templateId?: string | null;
+  amount: number;
+  currency?: string | null;
+  periodKey?: string | null;
+  status: string;
+  shares?: MonthlyPlanSharedBillShare[];
+}
+
 /** Everything one plan calculation reads, already scoped to the owner. */
 export interface MonthlyPlanParams {
   year: number;
@@ -171,6 +209,9 @@ export interface MonthlyPlanParams {
   recurringIncomes: MonthlyPlanRecurringIncome[];
   goals: MonthlyPlanGoal[];
   loans: MonthlyPlanLoan[];
+  sharedTemplates?: MonthlyPlanSharedTemplate[];
+  sharedBills?: MonthlyPlanSharedBill[];
+  userId?: string;
 }
 
 export interface PlanLine {
@@ -223,7 +264,9 @@ export interface TransactionConversionInput {
 interface CollectedCategorySources {
   budgetByCategory: Record<string, number>;
   subscriptionsByCategory: Record<string, number>;
+  sharedSharesByCategory: Record<string, number>;
   uncategorizedSubscriptions: number;
+  uncategorizedSharedShares: number;
   expenseCategories: Map<string, MonthlyPlanCategory>;
   expenseCategoryOrder: string[];
 }
@@ -580,10 +623,101 @@ function collectCategorySources(
     }
   }
 
+  const sharedSharesByCategory: Record<string, number> = {};
+  let uncategorizedSharedShares = 0;
+  const sharedTemplates = params.sharedTemplates ?? [];
+  const sharedBills = (params.sharedBills ?? []).filter(
+    (bill) => bill.status !== 'VOID',
+  );
+  const userId = params.userId ?? '';
+  const selectedPeriodKey = monthPrefix(year, month);
+
+  for (const template of sharedTemplates) {
+    if (!template.isActive) {
+      continue;
+    }
+    const occurrences = expandRecurrenceInMonth(
+      template,
+      year,
+      month,
+      timezone,
+    ).length;
+    if (occurrences <= 0) {
+      continue;
+    }
+
+    const participant = template.participants.find(
+      (row) => row.userId === userId,
+    );
+    if (!participant) {
+      continue;
+    }
+
+    const confirmedBill = sharedBills.find(
+      (bill) =>
+        bill.templateId === template.id &&
+        bill.periodKey === selectedPeriodKey,
+    );
+    let amountBase: number;
+    if (confirmedBill) {
+      const billShare = (confirmedBill.shares ?? []).find(
+        (share) => share.userId === userId,
+      );
+      if (!billShare) {
+        continue;
+      }
+      amountBase = round2(
+        convertCurrency(
+          billShare.amount,
+          confirmedBill.currency || template.currency || 'USD',
+          baseCurrency,
+          rates,
+        ),
+      );
+    } else {
+      const shares = SplitCalculator.calculate({
+        method: template.splitMethod,
+        total: template.estimatedAmount,
+        payerUserId: template.payerUserId,
+        participants: template.participants,
+      });
+      const ownShare =
+        shares.find((share) => share.userId === userId)?.amount ?? 0;
+      if (ownShare <= 0) {
+        continue;
+      }
+      amountBase = round2(
+        convertCurrency(
+          occurrences * ownShare,
+          template.currency || 'USD',
+          baseCurrency,
+          rates,
+        ),
+      );
+    }
+
+    const categoryId =
+      participant.categoryId &&
+      expenseCategories.has(participant.categoryId)
+        ? participant.categoryId
+        : null;
+    if (categoryId) {
+      sharedSharesByCategory[categoryId] = round2(
+        (sharedSharesByCategory[categoryId] ?? 0) + amountBase,
+      );
+    } else {
+      uncategorizedSharedShares = round2(
+        uncategorizedSharedShares + amountBase,
+      );
+    }
+  }
+
   return {
     budgetByCategory,
     subscriptionsByCategory,
+    sharedSharesByCategory,
     uncategorizedSubscriptions,
+    uncategorizedSharedShares,
     expenseCategories,
     expenseCategoryOrder,
   };
@@ -654,6 +788,7 @@ function buildCategoryCommitments(
   const categoryIds = new Set([
     ...Object.keys(sources.budgetByCategory),
     ...Object.keys(sources.subscriptionsByCategory),
+    ...Object.keys(sources.sharedSharesByCategory),
   ]);
 
   const lines: PlanLine[] = sources.expenseCategoryOrder
@@ -661,7 +796,11 @@ function buildCategoryCommitments(
     .map((categoryId) => {
       const budget = sources.budgetByCategory[categoryId] ?? 0;
       const subscriptionsDue = sources.subscriptionsByCategory[categoryId] ?? 0;
-      const planned = round2(Math.max(budget, subscriptionsDue));
+      const sharedShareDue =
+        sources.sharedSharesByCategory[categoryId] ?? 0;
+      const planned = round2(
+        Math.max(budget, subscriptionsDue, sharedShareDue),
+      );
       const actual = round2(spentByCategory[categoryId] ?? 0);
       const line: PlanLine = {
         key: categoryId,
@@ -675,6 +814,8 @@ function buildCategoryCommitments(
 
       if (subscriptionsDue > budget) {
         line.warning = 'SUBSCRIPTIONS_EXCEED_BUDGET';
+      } else if (sharedShareDue > budget) {
+        line.warning = 'SHARED_SHARES_EXCEED_BUDGET';
       }
 
       return line;
@@ -701,8 +842,16 @@ function buildCategoryCommitments(
     ),
   );
   const uncategorizedSubscriptions = sources.uncategorizedSubscriptions;
+  const uncategorizedShared = sources.uncategorizedSharedShares;
+  const uncategorizedPlanned = round2(
+    Math.max(uncategorizedSubscriptions, uncategorizedShared),
+  );
 
-  if (uncategorizedSubscriptions > 0 || uncategorizedTransactions.length > 0) {
+  if (
+    uncategorizedSubscriptions > 0 ||
+    uncategorizedShared > 0 ||
+    uncategorizedTransactions.length > 0
+  ) {
     lines.push({
       key: '__uncategorized__',
       label:
@@ -711,9 +860,9 @@ function buildCategoryCommitments(
           : 'Sin categoría',
       currency: baseCurrency,
       occurrences: 0,
-      planned: uncategorizedSubscriptions,
+      planned: uncategorizedPlanned,
       actual: uncategorizedActual,
-      deviation: round2(uncategorizedActual - uncategorizedSubscriptions),
+      deviation: round2(uncategorizedActual - uncategorizedPlanned),
     });
   }
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **toolchain**: Bun 1.5.0 across CI, release and the container image (S1). `.github/workflows/ci.yml` and `.github/workflows/release.yml` pin `bun-version: 1.5.0` and their setup step is now named v1.5, and both `Dockerfile` stages (`builder` and `runner`) use `oven/bun:1.5-alpine`. `bun install --frozen-lockfile` keeps passing with the existing `bun.lock`.
+
 ## [0.20.0] - 2026-12-29
 
 ### Added

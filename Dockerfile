@@ -1,4 +1,4 @@
-FROM oven/bun:1.4-alpine AS builder
+FROM oven/bun:1.5-alpine AS builder
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY prisma ./prisma
@@ -8,7 +8,7 @@ RUN bun x prisma generate
 COPY . .
 RUN bun run build
 
-FROM oven/bun:1.4-alpine AS runner
+FROM oven/bun:1.5-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=builder /app/package.json ./

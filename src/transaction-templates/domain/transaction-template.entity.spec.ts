@@ -44,6 +44,16 @@ describe('TransactionTemplate entity', () => {
     ).toThrow(/type must be one of EXPENSE, INCOME, TRANSFER/);
   });
 
+  it('explicitly excludes REIMBURSEMENT from user templates (AC31)', () => {
+    expect(
+      () =>
+        new TransactionTemplate({
+          ...baseProps,
+          type: 'REIMBURSEMENT',
+        }),
+    ).toThrow(/type must be one of EXPENSE, INCOME, TRANSFER/);
+  });
+
   it('requires a destination account on TRANSFER (S3)', () => {
     expect(
       () =>

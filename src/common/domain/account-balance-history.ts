@@ -5,9 +5,10 @@
  * data supports is a reverse replay. Every account's current balance already
  * includes all of its movements, so subtracting the movements dated after a
  * month end yields that account's balance at that month end. The rules mirror
- * the balance side of `PrismaTransactionRepository` exactly: INCOME adds,
- * EXPENSE subtracts, and a TRANSFER subtracts from its source while adding its
- * destination amount (the raw amount when the row has none).
+ * the balance side of `PrismaTransactionRepository` exactly: INCOME and
+ * REIMBURSEMENT add (a reimbursement credits the creditor), EXPENSE subtracts,
+ * and a TRANSFER subtracts from its source while adding its destination amount
+ * (the raw amount when the row has none).
  *
  * The month keys come from the zone the caller built its window in (S1): the
  * same calendar `zoned-calendar` uses for the range, so a movement can never
@@ -81,7 +82,7 @@ function netWorthAmount(row: AccountMonthEndBalance): number {
 export function balanceEffects(
   movement: BalanceMovement,
 ): Array<{ accountId: string; delta: number }> {
-  if (movement.type === 'INCOME') {
+  if (movement.type === 'INCOME' || movement.type === 'REIMBURSEMENT') {
     return [{ accountId: movement.accountId, delta: movement.amount }];
   }
 

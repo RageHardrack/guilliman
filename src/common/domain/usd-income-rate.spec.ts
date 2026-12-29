@@ -16,12 +16,20 @@ describe('needsSunatBuyRate (S3)', () => {
     expect(needsSunatBuyRate({ ...usd, date, exchangeRate: null })).toBe(true);
   });
 
-  it('never applies to EXPENSE or TRANSFER', () => {
+  it('never applies to EXPENSE, TRANSFER or REIMBURSEMENT', () => {
     expect(
       needsSunatBuyRate({ ...usd, type: 'EXPENSE', date, exchangeRate: null }),
     ).toBe(false);
     expect(
       needsSunatBuyRate({ ...usd, type: 'TRANSFER', date, exchangeRate: null }),
+    ).toBe(false);
+    expect(
+      needsSunatBuyRate({
+        ...usd,
+        type: 'REIMBURSEMENT',
+        date,
+        exchangeRate: null,
+      }),
     ).toBe(false);
   });
 
@@ -183,5 +191,33 @@ describe('exchangeRateForCreate (S3)', () => {
     );
 
     expect(rate).toBeNull();
+  });
+
+  it('never fetches SUNAT for REIMBURSEMENT and keeps a caller-supplied rate', async () => {
+    const fetchBuyRate = vi.fn(fetched);
+
+    await expect(
+      exchangeRateForCreate(
+        {
+          accountCurrency: 'USD',
+          type: 'REIMBURSEMENT',
+          date,
+          exchangeRate: null,
+        },
+        fetchBuyRate,
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      exchangeRateForCreate(
+        {
+          accountCurrency: 'USD',
+          type: 'REIMBURSEMENT',
+          date,
+          exchangeRate: 3.4,
+        },
+        fetchBuyRate,
+      ),
+    ).resolves.toBe(3.4);
+    expect(fetchBuyRate).not.toHaveBeenCalled();
   });
 });

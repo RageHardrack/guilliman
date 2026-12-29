@@ -147,4 +147,26 @@ describe('ResolveTransactionExchangeRateUseCase (S3)', () => {
     const asked = getBuyRate.mock.calls[0][0] as Date;
     expect(asked.getTime()).toBeGreaterThanOrEqual(before);
   });
+
+  it('accepts REIMBURSEMENT without triggering the SUNAT branch', async () => {
+    await expect(
+      useCase.execute({
+        ...income,
+        type: 'REIMBURSEMENT',
+        exchangeRate: undefined,
+      }),
+    ).resolves.toBeNull();
+    expect(findCurrency).not.toHaveBeenCalled();
+    expect(getBuyRate).not.toHaveBeenCalled();
+
+    await expect(
+      useCase.execute({
+        ...income,
+        type: 'REIMBURSEMENT',
+        exchangeRate: 3.42,
+      }),
+    ).resolves.toBe(3.42);
+    expect(findCurrency).not.toHaveBeenCalled();
+    expect(getBuyRate).not.toHaveBeenCalled();
+  });
 });

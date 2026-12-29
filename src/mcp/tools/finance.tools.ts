@@ -270,6 +270,17 @@ export class FinanceTools {
             date: tx.date,
           });
         }
+      } else if (tx.type === 'REIMBURSEMENT') {
+        // D2: a reimbursement nets the 50/30/20 expense side and is never income.
+        totalExpense -= tx.amount;
+        const group = tx.category?.budgetGroup || 'WANTS';
+        if (group === 'NEEDS') {
+          needsExpense -= tx.amount;
+        } else if (group === 'SAVINGS') {
+          savingsExpense -= tx.amount;
+        } else {
+          wantsExpense -= tx.amount;
+        }
       }
     }
 
@@ -444,7 +455,7 @@ export class FinanceTools {
       this.prisma.transaction.findMany({
         where: {
           userId: adminUser.id,
-          type: { in: ['INCOME', 'EXPENSE'] },
+          type: { in: ['INCOME', 'EXPENSE', 'REIMBURSEMENT'] },
           date: { gte: window.start, lt: window.endExclusive },
         },
         select: {
@@ -489,15 +500,17 @@ export class FinanceTools {
         continue;
       }
 
-      bucket.expense += pen;
+      // D2: a reimbursement nets the expense side, never counts as income.
+      const expenseDelta = tx.type === 'REIMBURSEMENT' ? -pen : pen;
+      bucket.expense += expenseDelta;
       const key = tx.categoryId ?? '__uncategorized__';
       const current = bucket.categories.get(key);
       if (current) {
-        current.amount += pen;
+        current.amount += expenseDelta;
       } else {
         bucket.categories.set(key, {
           name: tx.category?.name ?? null,
-          amount: pen,
+          amount: expenseDelta,
         });
       }
     }
@@ -740,6 +753,11 @@ export class FinanceTools {
     const baseCurrency = args.base_currency ?? 'USD';
 
     const { rates } = await this.getExchangeRates.execute();
+    const memberships = await this.prisma.householdMember.findMany({
+      where: { userId: adminUser.id, status: 'ACTIVE' },
+      select: { householdId: true },
+    });
+    const householdIds = memberships.map((row) => row.householdId);
 
     const accounts = await this.prisma.account.findMany({
       where: { userId: adminUser.id },
@@ -766,6 +784,8 @@ export class FinanceTools {
       goals,
       loans,
       transactions,
+      sharedTemplates,
+      sharedBills,
     ] = await Promise.all([
       this.prisma.category.findMany({
         where: { userId: adminUser.id },
@@ -876,6 +896,55 @@ export class FinanceTools {
           date: true,
         },
       }),
+      householdIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.sharedBillTemplate.findMany({
+            where: {
+              householdId: { in: householdIds },
+              isActive: true,
+            },
+            select: {
+              id: true,
+              name: true,
+              estimatedAmount: true,
+              currency: true,
+              frequency: true,
+              customIntervalDays: true,
+              nextDueDate: true,
+              isActive: true,
+              splitMethod: true,
+              payerUserId: true,
+              participants: {
+                select: {
+                  userId: true,
+                  splitValue: true,
+                  categoryId: true,
+                },
+              },
+            },
+          }),
+      householdIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.sharedBill.findMany({
+            where: {
+              householdId: { in: householdIds },
+              status: { not: 'VOID' },
+            },
+            select: {
+              id: true,
+              templateId: true,
+              amount: true,
+              currency: true,
+              periodKey: true,
+              status: true,
+              shares: {
+                select: {
+                  userId: true,
+                  amount: true,
+                },
+              },
+            },
+          }),
     ]);
 
     const report = calculateMonthlyPlan({
@@ -965,6 +1034,36 @@ export class FinanceTools {
         type: transaction.type,
         date: transaction.date,
       })),
+      sharedTemplates: sharedTemplates.map((template) => ({
+        id: template.id,
+        name: template.name,
+        estimatedAmount: template.estimatedAmount,
+        currency: template.currency,
+        frequency: template.frequency,
+        customIntervalDays: template.customIntervalDays,
+        nextDueDate: template.nextDueDate,
+        isActive: template.isActive,
+        splitMethod: template.splitMethod,
+        payerUserId: template.payerUserId,
+        participants: template.participants.map((participant) => ({
+          userId: participant.userId,
+          splitValue: participant.splitValue,
+          categoryId: participant.categoryId,
+        })),
+      })),
+      sharedBills: sharedBills.map((bill) => ({
+        id: bill.id,
+        templateId: bill.templateId,
+        amount: bill.amount,
+        currency: bill.currency,
+        periodKey: bill.periodKey,
+        status: bill.status,
+        shares: bill.shares.map((share) => ({
+          userId: share.userId,
+          amount: share.amount,
+        })),
+      })),
+      userId: adminUser.id,
     });
 
     const sectionTotals = (section: PlanSection) => ({
@@ -1036,6 +1135,16 @@ export class FinanceTools {
       transaction_date?: string;
     },
   ) {
+    // D2/D7: REIMBURSEMENT is ledger-generated only, never a user write.
+    if (!(
+      'INCOME' === args.type ||
+      'EXPENSE' === args.type ||
+      'TRANSFER' === args.type
+    )) {
+      throw new BadRequestException(
+        'type must be one of INCOME, EXPENSE, TRANSFER',
+      );
+    }
     const account = await this.prisma.account.findUnique({
       where: { id: args.account_id },
     });

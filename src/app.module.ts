@@ -26,6 +26,7 @@ import { PortfolioModule } from './portfolio/portfolio.module';
 import { StreamingModule } from './streaming/streaming.module';
 import { CategoriesModule } from './categories/categories.module';
 import { TransactionsModule } from './transactions/transactions.module';
+import { HouseholdsModule } from './households/households.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { PrismaModule } from './infrastructure/database/prisma/prisma.module';
@@ -50,6 +51,7 @@ import { TransactionTemplatesModule } from './transaction-templates/transaction-
     CategoriesModule,
     BudgetsModule,
     SubscriptionsModule,
+    HouseholdsModule,
     RecurringIncomesModule,
     TransactionsModule,
     TransactionTemplatesModule,

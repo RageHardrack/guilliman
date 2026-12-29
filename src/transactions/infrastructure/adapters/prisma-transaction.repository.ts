@@ -74,6 +74,7 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
             data.destinationAmount ??
             (data.type === 'TRANSFER' ? data.amount : null),
           exchangeRate: data.exchangeRate ?? null,
+          settlementId: data.settlementId ?? null,
           type: data.type,
           date: data.date ?? new Date(),
           note: data.note,
@@ -88,7 +89,7 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
       });
 
       // Update account balances based on transaction type
-      if (data.type === 'INCOME') {
+      if (data.type === 'INCOME' || data.type === 'REIMBURSEMENT') {
         await tx.account.update({
           where: { id: data.accountId },
           data: { balance: { increment: data.amount } },
@@ -187,6 +188,11 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
           where: { id: existing.accountId },
           data: { balance: { decrement: existing.amount } },
         });
+      } else if (existing.type === 'REIMBURSEMENT') {
+        await tx.account.update({
+          where: { id: existing.accountId },
+          data: { balance: { decrement: existing.amount } },
+        });
       } else if (existing.type === 'EXPENSE') {
         await tx.account.update({
           where: { id: existing.accountId },
@@ -225,6 +231,9 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
           ...(data.exchangeRate !== undefined && {
             exchangeRate: data.exchangeRate,
           }),
+          ...(data.settlementId !== undefined && {
+            settlementId: data.settlementId,
+          }),
           ...(data.type !== undefined && { type: data.type }),
           ...(data.date !== undefined && { date: data.date }),
           ...(data.note !== undefined && { note: data.note }),
@@ -258,6 +267,11 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
           where: { id: updated.accountId },
           data: { balance: { increment: updated.amount } },
         });
+      } else if (updated.type === 'REIMBURSEMENT') {
+        await tx.account.update({
+          where: { id: updated.accountId },
+          data: { balance: { increment: updated.amount } },
+        });
       } else if (updated.type === 'EXPENSE') {
         await tx.account.update({
           where: { id: updated.accountId },
@@ -285,6 +299,16 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
     await this.prisma.$transaction(async (tx) => {
       // Revert balance changes safely if accounts exist
       if (existing.type === 'INCOME') {
+        const acc = await tx.account.findUnique({
+          where: { id: existing.accountId },
+        });
+        if (acc) {
+          await tx.account.update({
+            where: { id: existing.accountId },
+            data: { balance: { decrement: existing.amount } },
+          });
+        }
+      } else if (existing.type === 'REIMBURSEMENT') {
         const acc = await tx.account.findUnique({
           where: { id: existing.accountId },
         });
@@ -426,6 +450,7 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
       destinationAmount: raw.destinationAmount,
       exchangeRate: raw.exchangeRate,
       recurringIncomeId: raw.recurringIncomeId,
+      settlementId: raw.settlementId,
       type: raw.type,
       date: raw.date,
       note: raw.note,

@@ -6,7 +6,6 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { SavingsGoal } from '../../domain/savings-goal.entity';
 import { SavingsGoalsController } from './savings-goals.controller';
-import { CreateSavingsGoalDto } from '../dtos/create-savings-goal.dto';
 import { UpdateSavingsGoalDto } from '../dtos/update-savings-goal.dto';
 import type { SavingsGoalRepositoryPort } from '../../application/ports/savings-goal.repository.port';
 
@@ -83,11 +82,14 @@ describe('SavingsGoalsController', () => {
 
   describe('S2 — the owner always comes from the token', () => {
     it('creates from the token userId and ignores any userId in the body', async () => {
-      await controller.create({ userId: 'token-user' }, {
-        name: 'Fondo de Emergencia',
-        targetAmount: 5000,
-        userId: 'body-user',
-      } as unknown as CreateSavingsGoalDto);
+      await controller.create(
+        { userId: 'token-user' },
+        {
+          name: 'Fondo de Emergencia',
+          targetAmount: 5000,
+          userId: 'body-user',
+        },
+      );
 
       const payload = (repository.create as ReturnType<typeof vi.fn>).mock
         .calls[0][0];

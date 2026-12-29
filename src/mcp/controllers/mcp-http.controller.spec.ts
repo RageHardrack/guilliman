@@ -325,9 +325,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
     await callTool(4, 'tique_get_budget_audit', { period: '2026-09' }, TOKEN_A);
     await callTool(5, 'tique_get_budget_audit', { period: '2026-09' }, TOKEN_B);
 
-    const calls = (
-      prisma.transaction.findMany as ReturnType<typeof vi.fn>
-    ).mock.calls.map(
+    const calls = prisma.transaction.findMany.mock.calls.map(
       ([query]) => (query as { where: { userId: string } }).where.userId,
     );
     expect(calls).toEqual([OWNER_A.id, OWNER_B.id]);
@@ -387,9 +385,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
     expect(
       (prisma.transaction as { create: ReturnType<typeof vi.fn> }).create,
     ).not.toHaveBeenCalled();
-    expect(
-      (prisma.loanPayment as { create: ReturnType<typeof vi.fn> }).create,
-    ).not.toHaveBeenCalled();
+    expect(prisma.loanPayment.create).not.toHaveBeenCalled();
     expect(
       (prisma.account as { update: ReturnType<typeof vi.fn> }).update,
     ).not.toHaveBeenCalled();

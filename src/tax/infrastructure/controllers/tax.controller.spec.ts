@@ -103,7 +103,7 @@ describe('TaxController', () => {
     it('updateProfile forwards the userId and the dto', async () => {
       await controller.updateProfile({ userId: 'user-1' }, 'user-1', {
         taxCountry: 'PE',
-      } as Parameters<TaxService['updateProfile']>[1]);
+      });
 
       expect(taxService.updateProfile).toHaveBeenCalledWith('user-1', {
         taxCountry: 'PE',

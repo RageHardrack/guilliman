@@ -74,7 +74,7 @@ jobs:
         run: bun run format:check
 
       - name: Lint code
-        run: bun run lint
+        run: bun run lint:check
 
       - name: Run unit tests with coverage thresholds
         run: bun run test:cov

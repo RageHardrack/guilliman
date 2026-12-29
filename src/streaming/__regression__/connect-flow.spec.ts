@@ -17,6 +17,8 @@ import { toStreamConnectionView } from '../infrastructure/dtos/stream-connection
 import { ConnectStreamPlatformUseCase } from '../application/use-cases/connect-stream-platform.use-case';
 import { AesGcmStreamSecretCipher } from '../infrastructure/adapters/crypto/aes-gcm-stream-secret.cipher';
 import {
+  OAuthAppToken,
+  OAuthTokenSet,
   OAuthCodeExchangeInput,
   StreamOAuthClient,
 } from '../application/ports/stream-oauth-client.port';
@@ -172,7 +174,10 @@ class FakeKickClient extends StreamOAuthClient {
       expiresAt: null,
     };
   }
-  async refreshToken() {
+  async refreshToken(): Promise<OAuthTokenSet> {
+    throw new Error('unused');
+  }
+  async appAccessToken(): Promise<OAuthAppToken> {
     throw new Error('unused');
   }
 }
@@ -283,6 +288,9 @@ describe('verifier probe: connect flow', () => {
     const { useCase, connections, twitch } = makeUseCase(provider, [
       new RecordingTwitchClient(),
     ]);
+    if (twitch === undefined) {
+      throw new Error('expected a recording twitch client');
+    }
     const view = await useCase.authorize({ platform: 'twitch' });
 
     const result = await useCase.complete({

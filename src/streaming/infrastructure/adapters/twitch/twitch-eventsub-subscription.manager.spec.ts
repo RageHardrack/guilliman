@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TwitchApiClient } from './twitch-api.client';
 import { StreamSubscription } from '../../../domain/stream-subscription';
+import { StreamSubscriptionRepository } from '../../../application/ports/stream-subscription.repository.port';
 import { StreamSubscriptionManager } from '../../../application/ports/subscription-manager.port';
-import { StreamSubscriptionRepository } from '../../../application/ports/subscription-manager.port';
 import {
   TWITCH_DESIRED_SUBSCRIPTIONS,
   TwitchEventSubSubscriptionManager,
@@ -151,7 +151,8 @@ describe('TwitchEventSubSubscriptionManager (AC 1.11)', () => {
       enabled: 8,
     });
     expect(api.createEventSubSubscription).toHaveBeenCalledTimes(8);
-    const firstCreate = api.createEventSubSubscription.mock.calls[0][0] as {
+    const firstCreate = vi.mocked(api.createEventSubSubscription).mock
+      .calls[0][0] as {
       subscription: {
         type: string;
         condition: Record<string, string>;
@@ -172,7 +173,7 @@ describe('TwitchEventSubSubscriptionManager (AC 1.11)', () => {
     await manager.reconcile(reconcileInput());
 
     const conditions = new Map<string, Record<string, string>>(
-      api.createEventSubSubscription.mock.calls.map((call) => {
+      vi.mocked(api.createEventSubSubscription).mock.calls.map((call) => {
         const input = call[0] as {
           subscription: { type: string; condition: Record<string, string> };
         };
@@ -204,8 +205,8 @@ describe('TwitchEventSubSubscriptionManager (AC 1.11)', () => {
   it('is idempotent: a second run creates and deletes nothing', async () => {
     const { api, manager } = buildManager();
     await manager.reconcile(reconcileInput());
-    api.createEventSubSubscription.mockClear();
-    api.deleteEventSubSubscription.mockClear();
+    vi.mocked(api.createEventSubSubscription).mockClear();
+    vi.mocked(api.deleteEventSubSubscription).mockClear();
 
     const summary = await manager.reconcile(reconcileInput());
 
@@ -219,7 +220,7 @@ describe('TwitchEventSubSubscriptionManager (AC 1.11)', () => {
     await manager.reconcile(reconcileInput());
     const index = platformRows.findIndex((row) => row.type === 'channel.cheer');
     platformRows.splice(index, 1);
-    api.createEventSubSubscription.mockClear();
+    vi.mocked(api.createEventSubSubscription).mockClear();
 
     const summary = await manager.reconcile(reconcileInput());
 
@@ -227,7 +228,7 @@ describe('TwitchEventSubSubscriptionManager (AC 1.11)', () => {
     expect(api.createEventSubSubscription).toHaveBeenCalledTimes(1);
     expect(
       (
-        api.createEventSubSubscription.mock.calls[0][0] as {
+        vi.mocked(api.createEventSubSubscription).mock.calls[0][0] as {
           subscription: { type: string };
         }
       ).subscription.type,
@@ -271,7 +272,7 @@ describe('TwitchEventSubSubscriptionManager (AC 1.11)', () => {
 
   it('records a failed creation without aborting the rest', async () => {
     const { api, manager, subscriptions } = buildManager();
-    api.createEventSubSubscription.mockRejectedValueOnce(
+    vi.mocked(api.createEventSubSubscription).mockRejectedValueOnce(
       new Error('Helix said no'),
     );
 

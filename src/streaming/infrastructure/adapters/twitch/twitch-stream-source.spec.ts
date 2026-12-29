@@ -62,7 +62,7 @@ describe('TwitchStreamSource (D2: one adapter per platform)', () => {
     const { source } = buildSource();
 
     expect(source.state()).toBe('stopped');
-    await source.start(connection, { publish: vi.fn() });
+    await source.start();
     expect(source.state()).toBe('connected');
     await source.stop();
     expect(source.state()).toBe('stopped');
@@ -114,7 +114,7 @@ describe('TwitchStreamSource (D2: one adapter per platform)', () => {
     const { source, ingest } = buildSource();
 
     await expect(
-      source.ingest?.({}, { 'twitch-eventsub-message-type': 'notification' }),
+      source.ingest?.({}),
     ).resolves.toEqual({ status: 'processed' });
     expect(ingest.execute).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -128,7 +128,7 @@ describe('TwitchStreamSource (D2: one adapter per platform)', () => {
   it('reports the reconcile summary as a subscription state', async () => {
     const { source, reconcile } = buildSource();
 
-    await expect(source.ensureSubscriptions(connection)).resolves.toEqual({
+    await expect(source.ensureSubscriptions()).resolves.toEqual({
       enabled: 8,
       pending: 0,
       revoked: 0,
@@ -144,7 +144,7 @@ describe('TwitchStreamSource (D2: one adapter per platform)', () => {
       reason: 'provider_unavailable',
     });
 
-    await expect(source.ensureSubscriptions(connection)).resolves.toEqual({
+    await expect(source.ensureSubscriptions()).resolves.toEqual({
       enabled: 0,
       pending: 0,
       revoked: 0,

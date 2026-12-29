@@ -5,6 +5,8 @@ import { StreamProvider } from '../domain/stream-provider';
 import { StreamConnection } from '../domain/stream-connection';
 import { StreamPlatformSwitch } from '../application/services/platform-switch.service';
 import {
+  OAuthAppToken,
+  OAuthTokenProfile,
   OAuthRequestError,
   StreamOAuthClient,
 } from '../application/ports/stream-oauth-client.port';
@@ -225,7 +227,7 @@ class FakeTwitchClient extends StreamOAuthClient {
     expiresAt: new Date('2031-01-01T00:00:00Z'),
     scopes: [],
   });
-  validateImpl: (token: string) => Promise<unknown> = async () => ({
+  validateImpl: (token: string) => Promise<OAuthTokenProfile> = async () => ({
     userId: 'u',
     login: 'l',
     scopes: [],
@@ -235,8 +237,14 @@ class FakeTwitchClient extends StreamOAuthClient {
   authorizationUrl(): never {
     throw new Error('unused');
   }
-  async exchangeCode(): never {
+  exchangeCode(): Promise<never> {
     throw new Error('unused');
+  }
+  async appAccessToken(): Promise<OAuthAppToken> {
+    return {
+      accessToken: 'AT-APP',
+      expiresAt: new Date('2031-01-01T00:00:00Z'),
+    };
   }
   async refreshToken(input: {
     clientId: string;
@@ -248,11 +256,7 @@ class FakeTwitchClient extends StreamOAuthClient {
   }
   async validateAccessToken(token: string) {
     this.validateCalls.push(token);
-    return this.validateImpl(token) as ReturnType<
-      StreamOAuthClient['validateAccessToken']
-    > extends Promise<infer T>
-      ? T
-      : never;
+    return this.validateImpl(token);
   }
 }
 
@@ -271,7 +275,8 @@ function makeUseCase(options: {
     }
   }
   const client = new FakeTwitchClient();
-  const provider = 'provider' in options ? options.provider : makeProvider();
+  const provider =
+    options.provider === undefined ? makeProvider() : options.provider;
   const useCase = new RefreshStreamCredentialUseCase(
     new FakeProviderRepo(provider),
     connections,

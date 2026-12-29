@@ -39,8 +39,18 @@ export interface TwitchEventSubRequest {
   };
 }
 
+/**
+ * The slice of `fetch` this client calls. Bun's global `fetch` also carries a
+ * `preconnect` namespace on top of this signature, so the dependency is typed
+ * as the call shape a hand-written double can satisfy without a cast.
+ */
+type FetchImpl = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
+
 export interface TwitchApiClientOptions {
-  readonly fetchImpl?: typeof fetch;
+  readonly fetchImpl?: FetchImpl;
   readonly timeoutMs?: number;
   readonly logger?: { warn(message: string): void };
 }
@@ -67,7 +77,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * reaches a message or a log.
  */
 export class TwitchApiClient {
-  private readonly fetchImpl: typeof fetch;
+  private readonly fetchImpl: FetchImpl;
   private readonly timeoutMs: number;
   private readonly logger: { warn(message: string): void };
 

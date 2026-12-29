@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { registerBodyParsers } from '../../body-parsers';
 import { StreamProvider } from '../domain/stream-provider';
+import { StreamingDomainError } from '../domain/streaming-domain-error';
 import { ActHoldGate } from '../application/services/act-hold-gate';
 import { InMemoryDedupeStore } from '../application/services/in-memory-dedupe.store';
 import { StreamEventDedupeStore } from '../application/ports/stream-event-dedupe.port';
@@ -167,8 +168,6 @@ describe('G4 probes: internal failure on the revocation path', () => {
     expect(JSON.parse(r1.body)).toEqual({ status: 'revoked' });
     await app1.close();
 
-    const { StreamingDomainError } =
-      await import('../domain/streaming-domain-error');
     const domain = {
       execute: vi.fn().mockRejectedValue(new StreamingDomainError('skipped')),
     } as unknown as ReconcileStreamSubscriptionsUseCase;

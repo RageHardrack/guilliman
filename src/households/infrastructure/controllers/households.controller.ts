@@ -16,6 +16,7 @@ import {
   Post,
   Query,
   UseGuards,
+  BadRequestException,
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
@@ -30,12 +31,20 @@ interface AuthenticatedUser {
   email: string;
 }
 
-function parseOptionalDate(value: string | undefined): Date | undefined {
-  if (!value) {
+function parseOptionalDate(
+  field: 'from' | 'to',
+  value: string | undefined,
+): Date | undefined {
+  if (value === undefined) {
     return undefined;
   }
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  if (Number.isNaN(parsed.getTime())) {
+    throw new BadRequestException(
+      `${field} must be a valid ISO 8601 date string`,
+    );
+  }
+  return parsed;
 }
 
 @ApiTags('Households')
@@ -169,8 +178,8 @@ export class HouseholdsController {
   ) {
     return this.householdsService.listBills(user.userId, id, {
       status,
-      from: parseOptionalDate(from),
-      to: parseOptionalDate(to),
+      from: parseOptionalDate('from', from),
+      to: parseOptionalDate('to', to),
     });
   }
 

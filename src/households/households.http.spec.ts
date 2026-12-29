@@ -881,6 +881,30 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
     });
   });
 
+  describe('R1-001 — malformed bill date filters answer 400 without writes', () => {
+    it.each([
+      ['from', '2026-13-05'],
+      ['to', 'not-a-date'],
+    ])('rejects a malformed %s filter with the standard envelope', async (field, value) => {
+      const created = await createHousehold(app!, owner);
+      const snapshot = JSON.stringify(fake);
+
+      const res = await app!.inject({
+        method: 'GET',
+        url: `${URL}/households/${created.id}/bills?${field}=${encodeURIComponent(value)}`,
+        headers: authHeaders(owner),
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({
+        statusCode: 400,
+        message: `${field} must be a valid ISO 8601 date string`,
+        error: 'Bad Request',
+      });
+      expect(JSON.stringify(fake)).toBe(snapshot);
+    });
+  });
+
   describe('AC9 — bill and balance payloads never leak payer-private fields', () => {
     it('omits another member payerCategoryId and payerTransactionId and ledger identifiers', async () => {
       const created = await createHousehold(app!, owner);

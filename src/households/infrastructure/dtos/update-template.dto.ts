@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -12,9 +12,9 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-import type { RecurrenceFrequency } from '../../../common/domain/recurrence';
-import type { SplitMethod } from '../../domain/household.entity';
 import { TemplateParticipantDto } from './create-template.dto';
+import type { SplitMethod } from '../../domain/household.entity';
+import type { RecurrenceFrequency } from '../../../common/domain/recurrence';
 import {
   RECURRENCE_FREQUENCIES,
   SPLIT_METHODS,

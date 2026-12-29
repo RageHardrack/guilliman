@@ -4,14 +4,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import {
-  CreateTemplateInput,
-  SharedBillTemplateRecord,
-  SharedBillTemplateView,
-  TemplateParticipantInput,
-  TemplateParticipantRecord,
-  UpdateTemplateInput,
-} from '../domain/household.entity';
 import { HouseholdAccessPolicy } from './household-access.policy';
 import {
   TemplateParticipantData,
@@ -23,6 +15,14 @@ import {
   assertParticipantsPresent,
   computeSharesOrThrow,
 } from './shared-expense.rules';
+import {
+  CreateTemplateInput,
+  SharedBillTemplateRecord,
+  SharedBillTemplateView,
+  TemplateParticipantInput,
+  TemplateParticipantRecord,
+  UpdateTemplateInput,
+} from '../domain/household.entity';
 
 @Injectable()
 export class TemplatesService {
@@ -35,11 +35,7 @@ export class TemplatesService {
     userId: string,
     householdId: string,
   ): Promise<SharedBillTemplateView[]> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     return this.repository.listTemplates(householdId, userId);
   }
 
@@ -48,11 +44,7 @@ export class TemplatesService {
     householdId: string,
     input: CreateTemplateInput,
   ): Promise<SharedBillTemplateView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     assertParticipantsPresent(input.participants);
     const splitMethod = input.splitMethod ?? 'EQUAL';
     const currency = input.currency ?? 'USD';
@@ -99,11 +91,7 @@ export class TemplatesService {
     templateId: string,
     input: UpdateTemplateInput,
   ): Promise<SharedBillTemplateView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     const existing = await this.repository.findTemplateById(templateId);
     if (!existing || existing.householdId !== householdId) {
       throw new NotFoundException('Template not found');
@@ -174,11 +162,7 @@ export class TemplatesService {
     householdId: string,
     templateId: string,
   ): Promise<{ success: true }> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     const existing = await this.repository.findTemplateById(templateId);
     if (!existing || existing.householdId !== householdId) {
       throw new NotFoundException('Template not found');
@@ -202,9 +186,7 @@ export class TemplatesService {
         participant.categoryId !== undefined &&
         participant.categoryId !== null
       ) {
-        throw new BadRequestException(
-          'Category can only be set for yourself',
-        );
+        throw new BadRequestException('Category can only be set for yourself');
       }
 
       let categoryId: string | null;
@@ -221,7 +203,8 @@ export class TemplatesService {
             categoryId = participant.categoryId;
           }
         } else {
-          categoryId = existingByUser.get(participant.userId)?.categoryId ?? null;
+          categoryId =
+            existingByUser.get(participant.userId)?.categoryId ?? null;
         }
       } else {
         categoryId = existingByUser.get(participant.userId)?.categoryId ?? null;

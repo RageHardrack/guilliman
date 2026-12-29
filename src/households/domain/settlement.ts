@@ -35,8 +35,6 @@ export function isValidSettlementAmount(
 }
 
 /** A caller-supplied exchange rate is usable only when finite and positive. */
-export function isUsableSettlementExchangeRate(
-  rate: unknown,
-): rate is number {
+export function isUsableSettlementExchangeRate(rate: unknown): rate is number {
   return typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
 }

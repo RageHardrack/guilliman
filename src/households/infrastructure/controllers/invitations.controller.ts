@@ -38,7 +38,9 @@ export class InvitationsController {
 
   @Post(':id/accept')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Accept a pending invitation addressed to the caller' })
+  @ApiOperation({
+    summary: 'Accept a pending invitation addressed to the caller',
+  })
   @ApiResponse({ status: 409, description: 'Invitation is no longer pending' })
   async accept(
     @CurrentUser() user: AuthenticatedUser,
@@ -49,7 +51,9 @@ export class InvitationsController {
 
   @Post(':id/decline')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Decline a pending invitation addressed to the caller' })
+  @ApiOperation({
+    summary: 'Decline a pending invitation addressed to the caller',
+  })
   @ApiResponse({ status: 409, description: 'Invitation is no longer pending' })
   async decline(
     @CurrentUser() user: AuthenticatedUser,

@@ -5,7 +5,17 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { round2 } from '../domain/money';
+import { SplitShare } from '../domain/split-calculator';
 import { deriveBillStatus } from '../domain/bill-status';
+import { HouseholdAccessPolicy } from './household-access.policy';
+import { HouseholdRepositoryPort } from './ports/household.repository.port';
+import {
+  assertActiveHouseholdUsers,
+  assertCategoryOwnedByUser,
+  assertParticipantsPresent,
+  computeSharesOrThrow,
+} from './shared-expense.rules';
 import {
   BillParticipantInput,
   ConfirmPeriodInput,
@@ -15,16 +25,6 @@ import {
   SplitMethod,
   UpdateBillInput,
 } from '../domain/household.entity';
-import { round2 } from '../domain/money';
-import { SplitShare } from '../domain/split-calculator';
-import { HouseholdAccessPolicy } from './household-access.policy';
-import { HouseholdRepositoryPort } from './ports/household.repository.port';
-import {
-  assertActiveHouseholdUsers,
-  assertCategoryOwnedByUser,
-  assertParticipantsPresent,
-  computeSharesOrThrow,
-} from './shared-expense.rules';
 
 @Injectable()
 export class BillsService {
@@ -38,11 +38,7 @@ export class BillsService {
     householdId: string,
     input: CreateOneOffBillInput,
   ): Promise<HouseholdBillView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     assertParticipantsPresent(input.participants);
     const splitMethod = input.splitMethod ?? 'EQUAL';
     const currency = input.currency ?? 'USD';
@@ -95,11 +91,7 @@ export class BillsService {
     templateId: string,
     input: ConfirmPeriodInput,
   ): Promise<HouseholdBillView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     const template = await this.repository.findTemplateById(templateId);
     if (!template || template.householdId !== householdId) {
       throw new NotFoundException('Template not found');
@@ -163,11 +155,7 @@ export class BillsService {
     householdId: string,
     billId: string,
   ): Promise<HouseholdBillView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     const view = await this.repository.findBillView(billId, userId);
     if (!view || view.householdId !== householdId) {
       throw new NotFoundException('Bill not found');
@@ -181,11 +169,7 @@ export class BillsService {
     billId: string,
     input: UpdateBillInput,
   ): Promise<HouseholdBillView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     const detail = await this.requireHouseholdBillDetail(householdId, billId);
     let payerCategoryId: string | null | undefined;
     if (input.payerCategoryId !== undefined) {
@@ -255,11 +239,7 @@ export class BillsService {
     householdId: string,
     billId: string,
   ): Promise<HouseholdBillView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     await this.requireCreatorBillDetail(userId, householdId, billId);
     await this.repository.voidBill(billId);
     return this.requireView(billId, userId);
@@ -271,11 +251,7 @@ export class BillsService {
     billId: string,
     transactionId: string,
   ): Promise<{ linked: true }> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     await this.requirePayerBillDetail(userId, householdId, billId);
     const owned = await this.repository.transactionBelongsToUser(
       transactionId,
@@ -295,11 +271,7 @@ export class BillsService {
     householdId: string,
     billId: string,
   ): Promise<{ linked: false }> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     await this.requirePayerBillDetail(userId, householdId, billId);
     await this.repository.setPayerTransaction(billId, null);
     return { linked: false };
@@ -355,11 +327,7 @@ export class BillsService {
     if (callerId !== payerUserId) {
       throw new BadRequestException('Category can only be set for yourself');
     }
-    await assertCategoryOwnedByUser(
-      this.repository,
-      payerCategoryId,
-      callerId,
-    );
+    await assertCategoryOwnedByUser(this.repository, payerCategoryId, callerId);
     return payerCategoryId;
   }
 
@@ -374,11 +342,7 @@ export class BillsService {
     if (payerCategoryId === null) {
       return null;
     }
-    await assertCategoryOwnedByUser(
-      this.repository,
-      payerCategoryId,
-      callerId,
-    );
+    await assertCategoryOwnedByUser(this.repository, payerCategoryId, callerId);
     return payerCategoryId;
   }
 

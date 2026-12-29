@@ -1,17 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
-import {
-  HouseholdMembership,
-} from '../domain/household.entity';
+import { HouseholdMembership } from '../domain/household.entity';
 import { HouseholdRepositoryPort } from './ports/household.repository.port';
 
 export type HouseholdCapability =
-  | 'read'
-  | 'invite'
-  | 'rename'
-  | 'delete'
-  | 'removeMember'
-  | 'leave';
+  'read' | 'invite' | 'rename' | 'delete' | 'removeMember' | 'leave';
 
 const OWNER_ONLY_CAPABILITIES: ReadonlySet<HouseholdCapability> = new Set([
   'rename',

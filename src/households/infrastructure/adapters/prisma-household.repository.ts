@@ -5,8 +5,30 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service';
+import { round2 } from '../../domain/money';
+import { deriveBillStatus } from '../../domain/bill-status';
 import type { RecurrenceFrequency } from '../../../common/domain/recurrence';
+import { PrismaService } from '../../../infrastructure/database/prisma/prisma.service';
+import {
+  isValidSettlementAmount,
+  PAYER_CATEGORY_REQUIRED_ERROR,
+  SETTLEMENT_EXCEEDS_REMAINING_ERROR,
+  SETTLEMENT_NOT_PENDING_ERROR,
+  VOID_BILL_SETTLEMENT_ERROR,
+} from '../../domain/settlement';
+import {
+  AcceptInvitationData,
+  BillListFilter,
+  ConfirmSettlementRecordData,
+  CreateBillRecordData,
+  CreateHouseholdData,
+  CreateSettlementRecordData,
+  CreateTemplateRecordData,
+  HouseholdRepositoryPort,
+  RejectSettlementRecordData,
+  UpdateBillAmountData,
+  UpdateTemplateRecordData,
+} from '../../application/ports/household.repository.port';
 import {
   BillShareView,
   BillSettlementView,
@@ -30,28 +52,6 @@ import {
   SplitMethod,
   TemplateParticipantRecord,
 } from '../../domain/household.entity';
-import {
-  AcceptInvitationData,
-  BillListFilter,
-  ConfirmSettlementRecordData,
-  CreateBillRecordData,
-  CreateHouseholdData,
-  CreateSettlementRecordData,
-  CreateTemplateRecordData,
-  HouseholdRepositoryPort,
-  RejectSettlementRecordData,
-  UpdateBillAmountData,
-  UpdateTemplateRecordData,
-} from '../../application/ports/household.repository.port';
-import { deriveBillStatus } from '../../domain/bill-status';
-import { round2 } from '../../domain/money';
-import {
-  isValidSettlementAmount,
-  PAYER_CATEGORY_REQUIRED_ERROR,
-  SETTLEMENT_EXCEEDS_REMAINING_ERROR,
-  SETTLEMENT_NOT_PENDING_ERROR,
-  VOID_BILL_SETTLEMENT_ERROR,
-} from '../../domain/settlement';
 
 interface HouseholdRow {
   id: string;
@@ -182,9 +182,7 @@ interface HouseholdPrismaClient {
       orderBy?: Record<string, string>;
     }) => Promise<Array<Record<string, unknown>>>;
     count: (args: { where: Record<string, unknown> }) => Promise<number>;
-    create: (args: {
-      data: Record<string, unknown>;
-    }) => Promise<MemberRow>;
+    create: (args: { data: Record<string, unknown> }) => Promise<MemberRow>;
     update: (args: {
       where: { id: string };
       data: Record<string, unknown>;
@@ -229,9 +227,7 @@ interface HouseholdPrismaClient {
     findFirst: (args: {
       where: Record<string, unknown>;
     }) => Promise<SharedBillRow | null>;
-    create: (args: {
-      data: Record<string, unknown>;
-    }) => Promise<SharedBillRow>;
+    create: (args: { data: Record<string, unknown> }) => Promise<SharedBillRow>;
     update: (args: {
       where: { id: string };
       data: Record<string, unknown>;
@@ -257,9 +253,7 @@ interface HouseholdPrismaClient {
       where: { id: string };
       data: Record<string, unknown>;
     }) => Promise<SharedBillTemplateRow>;
-    delete: (args: {
-      where: { id: string };
-    }) => Promise<SharedBillTemplateRow>;
+    delete: (args: { where: { id: string } }) => Promise<SharedBillTemplateRow>;
   };
   templateParticipant: {
     findMany: (args: {
@@ -299,9 +293,7 @@ interface HouseholdPrismaClient {
     findUnique: (args: {
       where: { id: string };
     }) => Promise<SettlementRow | null>;
-    create: (args: {
-      data: Record<string, unknown>;
-    }) => Promise<SettlementRow>;
+    create: (args: { data: Record<string, unknown> }) => Promise<SettlementRow>;
     update: (args: {
       where: { id: string };
       data: Record<string, unknown>;
@@ -337,7 +329,6 @@ interface HouseholdPrismaClient {
     callback: (client: HouseholdPrismaClient) => Promise<T>,
   ) => Promise<T>;
 }
-
 
 @Injectable()
 export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
@@ -702,9 +693,11 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
     householdId: string,
   ): Promise<HouseholdBalanceRow[]> {
     const prisma = this.client();
-    const bills = (await prisma.sharedBill.findMany({
-      where: { householdId },
-    })).filter((bill) => bill.status !== 'VOID');
+    const bills = (
+      await prisma.sharedBill.findMany({
+        where: { householdId },
+      })
+    ).filter((bill) => bill.status !== 'VOID');
     if (bills.length === 0) {
       return [];
     }
@@ -1064,10 +1057,7 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
         for (const old of oldShares) {
           if (old.amountSettled > 0) {
             const next = newByUser.get(old.userId);
-            if (
-              !next ||
-              round2(next.amount) < round2(old.amountSettled)
-            ) {
+            if (!next || round2(next.amount) < round2(old.amountSettled)) {
               throw new ConflictException(
                 'Amount change would leave a settled share below its settled amount',
               );
@@ -1313,10 +1303,7 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
           }
         }
         if (data.ledger.debtorAccountId || data.ledger.debtorCategoryId) {
-          if (
-            !data.ledger.debtorAccountId ||
-            !data.ledger.debtorCategoryId
-          ) {
+          if (!data.ledger.debtorAccountId || !data.ledger.debtorCategoryId) {
             throw new BadRequestException(
               'Debtor account and category are both required to record the debtor expense',
             );
@@ -1413,10 +1400,7 @@ export class PrismaHouseholdRepository extends HouseholdRepositoryPort {
             data: { balance: { increment: settlement.amount } },
           });
         }
-        if (
-          data.ledger.debtorAccountId &&
-          data.ledger.debtorCategoryId
-        ) {
+        if (data.ledger.debtorAccountId && data.ledger.debtorCategoryId) {
           await tx.transaction.create({
             data: {
               userId: settlement.debtorUserId,

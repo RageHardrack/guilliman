@@ -15,12 +15,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { CurrentUser } from '../../../auth/current-user.decorator';
+import { parseRequiredDate } from './date-parsers';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
-import { TemplatesService } from '../../application/templates.service';
 import { CreateTemplateDto } from '../dtos/create-template.dto';
 import { UpdateTemplateDto } from '../dtos/update-template.dto';
-import { parseRequiredDate } from './date-parsers';
+import { CurrentUser } from '../../../auth/current-user.decorator';
+import { TemplatesService } from '../../application/templates.service';
 
 interface AuthenticatedUser {
   userId: string;
@@ -36,10 +36,7 @@ export class TemplatesController {
 
   @Get(':id/templates')
   @ApiOperation({ summary: 'List household templates with participants' })
-  async list(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-  ) {
+  async list(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.templatesService.listTemplates(user.userId, id);
   }
 

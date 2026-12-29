@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsIn,
@@ -11,8 +11,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-import type { SplitMethod } from '../../domain/household.entity';
 import { SPLIT_METHODS } from './shared-expense.dto.constants';
+import type { SplitMethod } from '../../domain/household.entity';
 
 export class BillParticipantDto {
   @ApiProperty({ example: 'user-uuid' })

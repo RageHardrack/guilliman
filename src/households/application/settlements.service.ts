@@ -5,6 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { round2 } from '../domain/money';
+import { HouseholdAccessPolicy } from './household-access.policy';
+import {
+  ConfirmSettlementLedgerData,
+  HouseholdRepositoryPort,
+} from './ports/household.repository.port';
 import { ResolveTransactionExchangeRateUseCase } from '../../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
 import {
   BillSettlementView,
@@ -22,12 +28,6 @@ import {
   SETTLEMENT_NOT_PENDING_ERROR,
   VOID_BILL_SETTLEMENT_ERROR,
 } from '../domain/settlement';
-import { round2 } from '../domain/money';
-import { HouseholdAccessPolicy } from './household-access.policy';
-import {
-  ConfirmSettlementLedgerData,
-  HouseholdRepositoryPort,
-} from './ports/household.repository.port';
 
 @Injectable()
 export class SettlementsService {
@@ -100,11 +100,7 @@ export class SettlementsService {
       throw new BadRequestException(SETTLEMENT_EXCEEDS_REMAINING_ERROR);
     }
 
-    const ledger = await this.resolveLedger(
-      settlement,
-      detail,
-      input,
-    );
+    const ledger = await this.resolveLedger(settlement, detail, input);
     const suppliedRate = isUsableSettlementExchangeRate(input.exchangeRate)
       ? input.exchangeRate
       : undefined;
@@ -149,11 +145,7 @@ export class SettlementsService {
     input: CreateSettlementInput,
     creditorDirect: boolean,
   ): Promise<BillSettlementView> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     const detail = await this.repository.findBillDetailRecord(billId);
     if (!detail || detail.bill.householdId !== householdId) {
       throw new NotFoundException('Bill not found');
@@ -175,11 +167,7 @@ export class SettlementsService {
       throw new BadRequestException(SETTLEMENT_EXCEEDS_REMAINING_ERROR);
     }
 
-    const exchangeRate = await this.resolveSettlementFx(
-      userId,
-      detail,
-      input,
-    );
+    const exchangeRate = await this.resolveSettlementFx(userId, detail, input);
     const amount = round2(input.amount);
     const direct = creditorDirect;
     return this.repository.createSettlement({

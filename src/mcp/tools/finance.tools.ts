@@ -1136,7 +1136,11 @@ export class FinanceTools {
     },
   ) {
     // D2/D7: REIMBURSEMENT is ledger-generated only, never a user write.
-    if (!('INCOME' === args.type || 'EXPENSE' === args.type || 'TRANSFER' === args.type)) {
+    if (!(
+      'INCOME' === args.type ||
+      'EXPENSE' === args.type ||
+      'TRANSFER' === args.type
+    )) {
       throw new BadRequestException(
         'type must be one of INCOME, EXPENSE, TRANSFER',
       );

@@ -77,8 +77,7 @@ export class SplitCalculator {
         return total / participants.length;
       case 'PERCENT': {
         const sum = participants.reduce(
-          (acc, current) =>
-            acc + this.numericSplitValue(current.splitValue),
+          (acc, current) => acc + this.numericSplitValue(current.splitValue),
           0,
         );
         const value = this.numericSplitValue(participant.splitValue);
@@ -94,8 +93,7 @@ export class SplitCalculator {
       }
       case 'FIXED': {
         const sum = participants.reduce(
-          (acc, current) =>
-            acc + this.numericSplitValue(current.splitValue),
+          (acc, current) => acc + this.numericSplitValue(current.splitValue),
           0,
         );
         const value = this.numericSplitValue(participant.splitValue);

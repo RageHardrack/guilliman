@@ -1,7 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 
-import { SplitCalculator, SplitInput, SplitShare } from '../domain/split-calculator';
 import { HouseholdRepositoryPort } from './ports/household.repository.port';
+import {
+  SplitCalculator,
+  SplitInput,
+  SplitShare,
+} from '../domain/split-calculator';
 
 export function assertParticipantsPresent<T>(
   participants: T[] | undefined,
@@ -17,7 +21,9 @@ export async function assertActiveHouseholdUsers(
   userIds: string[],
 ): Promise<void> {
   const activeIds = new Set(
-    (await repository.listActiveMembers(householdId)).map((member) => member.id),
+    (await repository.listActiveMembers(householdId)).map(
+      (member) => member.id,
+    ),
   );
   for (const userId of userIds) {
     if (!activeIds.has(userId)) {

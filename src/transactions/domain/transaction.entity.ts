@@ -1,6 +1,7 @@
 import type { TaxPaymentConcept } from '../../tax/domain/tax-payment-period';
 
-export type TransactionType = 'INCOME' | 'EXPENSE' | 'TRANSFER' | 'REIMBURSEMENT';
+export type TransactionType =
+  'INCOME' | 'EXPENSE' | 'TRANSFER' | 'REIMBURSEMENT';
 export type TaxCategory =
   | 'NONE'
   | 'FOURTH_CATEGORY_INCOME'

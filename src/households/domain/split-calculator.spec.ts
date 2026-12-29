@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { SplitCalculator } from './split-calculator';
 import { round2 } from './money';
+import { SplitCalculator } from './split-calculator';
 
 function byUser(
   shares: Array<{ userId: string; amount: number }>,
 ): Record<string, number> {
-  return Object.fromEntries(shares.map((share) => [share.userId, share.amount]));
+  return Object.fromEntries(
+    shares.map((share) => [share.userId, share.amount]),
+  );
 }
 
 function sum(shares: Array<{ amount: number }>): number {

@@ -4,6 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { normalizeEmail } from '../domain/email-normalization';
+import { HouseholdAccessPolicy } from './household-access.policy';
+import {
+  BillListFilter,
+  HouseholdRepositoryPort,
+} from './ports/household.repository.port';
 import {
   HouseholdBalanceRow,
   HouseholdBillView,
@@ -13,9 +19,6 @@ import {
   MyInvitation,
   SentInvitation,
 } from '../domain/household.entity';
-import { normalizeEmail } from '../domain/email-normalization';
-import { HouseholdAccessPolicy } from './household-access.policy';
-import { BillListFilter, HouseholdRepositoryPort } from './ports/household.repository.port';
 
 @Injectable()
 export class HouseholdsService {
@@ -133,9 +136,7 @@ export class HouseholdsService {
     return { id: invitation.id, status: 'PENDING' };
   }
 
-  async listMyInvitations(
-    userEmail: string,
-  ): Promise<MyInvitation[]> {
+  async listMyInvitations(userEmail: string): Promise<MyInvitation[]> {
     return this.repository.listPendingInvitationsForEmail(
       normalizeEmail(userEmail),
     );
@@ -145,11 +146,7 @@ export class HouseholdsService {
     userId: string,
     householdId: string,
   ): Promise<SentInvitation[]> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     return this.repository.listPendingInvitationsForHousehold(householdId);
   }
 
@@ -214,11 +211,7 @@ export class HouseholdsService {
     userId: string,
     householdId: string,
   ): Promise<HouseholdMemberView[]> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     return this.repository.listActiveMembers(householdId);
   }
 
@@ -239,7 +232,11 @@ export class HouseholdsService {
     if (!target) {
       throw new NotFoundException('Member not found');
     }
-    await this.assertCanLeaveOrBeRemoved(householdId, target.userId, target.role);
+    await this.assertCanLeaveOrBeRemoved(
+      householdId,
+      target.userId,
+      target.role,
+    );
     await this.repository.removeMember(householdId, targetUserId);
     return { success: true };
   }
@@ -253,11 +250,7 @@ export class HouseholdsService {
       householdId,
       'leave',
     );
-    await this.assertCanLeaveOrBeRemoved(
-      householdId,
-      userId,
-      membership.role,
-    );
+    await this.assertCanLeaveOrBeRemoved(householdId, userId, membership.role);
     await this.repository.removeMember(householdId, userId);
     return { success: true };
   }
@@ -267,11 +260,7 @@ export class HouseholdsService {
     householdId: string,
     filter: BillListFilter,
   ): Promise<HouseholdBillView[]> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     return this.repository.listBills(householdId, userId, filter);
   }
 
@@ -279,11 +268,7 @@ export class HouseholdsService {
     userId: string,
     householdId: string,
   ): Promise<HouseholdBalanceRow[]> {
-    await this.accessPolicy.assertHouseholdAccess(
-      userId,
-      householdId,
-      'read',
-    );
+    await this.accessPolicy.assertHouseholdAccess(userId, householdId, 'read');
     return this.repository.computeBalances(userId, householdId);
   }
 

@@ -19,15 +19,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { CurrentUser } from '../../../auth/current-user.decorator';
-import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
-import { BillsService } from '../../application/bills.service';
-import { HouseholdsService } from '../../application/households.service';
-import { ConfirmPeriodDto } from '../dtos/confirm-period.dto';
-import { CreateBillDto } from '../dtos/create-bill.dto';
-import { LinkPayerTransactionDto } from '../dtos/link-payer-transaction.dto';
-import { UpdateBillDto } from '../dtos/update-bill.dto';
 import { parseOptionalDate } from './date-parsers';
+import { CreateBillDto } from '../dtos/create-bill.dto';
+import { UpdateBillDto } from '../dtos/update-bill.dto';
+import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
+import { ConfirmPeriodDto } from '../dtos/confirm-period.dto';
+import { BillsService } from '../../application/bills.service';
+import { CurrentUser } from '../../../auth/current-user.decorator';
+import { HouseholdsService } from '../../application/households.service';
+import { LinkPayerTransactionDto } from '../dtos/link-payer-transaction.dto';
 
 interface AuthenticatedUser {
   userId: string;

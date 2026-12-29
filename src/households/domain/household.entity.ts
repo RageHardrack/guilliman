@@ -3,10 +3,7 @@ import type { RecurrenceFrequency } from '../../common/domain/recurrence';
 export type HouseholdRole = 'OWNER' | 'MEMBER';
 export type MemberStatus = 'ACTIVE' | 'REMOVED';
 export type InvitationStatus =
-  | 'PENDING'
-  | 'ACCEPTED'
-  | 'DECLINED'
-  | 'CANCELLED';
+  'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
 export type SplitMethod = 'EQUAL' | 'PERCENT' | 'FIXED' | 'SHARES';
 export type SharedBillStatus = 'OPEN' | 'PARTIAL' | 'SETTLED' | 'VOID';
 export type SettlementStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';

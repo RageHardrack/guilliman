@@ -21,17 +21,16 @@
  */
 import { zonedMonthRange } from '../../common/domain/zoned-calendar';
 import type { RecurrenceFrequency } from '../../common/domain/recurrence';
+import { SplitCalculator } from '../../households/domain/split-calculator';
 import {
   dayKeyOf,
   expandRecurrenceInMonth,
   resolvePlanTimeZone,
 } from './recurrence-expansion';
-import { SplitCalculator } from '../../households/domain/split-calculator';
 
 export type SupportedCurrency = 'USD' | 'PEN' | 'VES';
 export type PlanWarning =
-  | 'SUBSCRIPTIONS_EXCEED_BUDGET'
-  | 'SHARED_SHARES_EXCEED_BUDGET';
+  'SUBSCRIPTIONS_EXCEED_BUDGET' | 'SHARED_SHARES_EXCEED_BUDGET';
 
 /** USD-relative rate table, the shape `GET /api/v1/exchange-rates` serves. */
 export interface ExchangeRates {
@@ -655,8 +654,7 @@ function collectCategorySources(
 
     const confirmedBill = sharedBills.find(
       (bill) =>
-        bill.templateId === template.id &&
-        bill.periodKey === selectedPeriodKey,
+        bill.templateId === template.id && bill.periodKey === selectedPeriodKey,
     );
     let amountBase: number;
     if (confirmedBill) {
@@ -697,8 +695,7 @@ function collectCategorySources(
     }
 
     const categoryId =
-      participant.categoryId &&
-      expenseCategories.has(participant.categoryId)
+      participant.categoryId && expenseCategories.has(participant.categoryId)
         ? participant.categoryId
         : null;
     if (categoryId) {
@@ -761,8 +758,7 @@ function sumExpensesByCategory(
       rates,
     );
     // D2: a REIMBURSEMENT nets the category spending, never adds to it.
-    const delta =
-      transaction.type === 'REIMBURSEMENT' ? -converted : converted;
+    const delta = transaction.type === 'REIMBURSEMENT' ? -converted : converted;
 
     spentByCategory[transaction.categoryId] =
       (spentByCategory[transaction.categoryId] || 0) + delta;
@@ -796,8 +792,7 @@ function buildCategoryCommitments(
     .map((categoryId) => {
       const budget = sources.budgetByCategory[categoryId] ?? 0;
       const subscriptionsDue = sources.subscriptionsByCategory[categoryId] ?? 0;
-      const sharedShareDue =
-        sources.sharedSharesByCategory[categoryId] ?? 0;
+      const sharedShareDue = sources.sharedSharesByCategory[categoryId] ?? 0;
       const planned = round2(
         Math.max(budget, subscriptionsDue, sharedShareDue),
       );
@@ -832,12 +827,7 @@ function buildCategoryCommitments(
       (sum, tx) =>
         sum +
         (tx.type === 'REIMBURSEMENT' ? -1 : 1) *
-          actualTransactionAmount(
-            tx,
-            baseCurrency,
-            accountsCurrencyMap,
-            rates,
-          ),
+          actualTransactionAmount(tx, baseCurrency, accountsCurrencyMap, rates),
       0,
     ),
   );

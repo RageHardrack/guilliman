@@ -2,18 +2,20 @@ import { HttpException } from '@nestjs/common';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { PrismaHouseholdRepository } from '../infrastructure/adapters/prisma-household.repository';
-import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
-import { HouseholdAccessPolicy } from './household-access.policy';
 import { HouseholdsService } from './households.service';
 import { normalizeEmail } from '../domain/email-normalization';
+import { HouseholdAccessPolicy } from './household-access.policy';
 import { FakeHouseholdsPrisma } from '../../../test/helpers/fake-households-prisma';
+import { PrismaService } from '../../infrastructure/database/prisma/prisma.service';
+import { PrismaHouseholdRepository } from '../infrastructure/adapters/prisma-household.repository';
 
 function asPrisma(fake: FakeHouseholdsPrisma): PrismaService {
   return fake as unknown as PrismaService;
 }
 
-async function captureHttpError(action: Promise<unknown>): Promise<HttpException> {
+async function captureHttpError(
+  action: Promise<unknown>,
+): Promise<HttpException> {
   try {
     await action;
     throw new Error('Expected an HttpException');
@@ -144,9 +146,7 @@ describe('HouseholdsService + PrismaHouseholdRepository (in-memory Prisma)', () 
     );
     expect(registered.status).toBe('PENDING');
     expect(unregistered.status).toBe('PENDING');
-    expect(fake.householdInvitations[0].invitedEmail).toBe(
-      'mama@example.com',
-    );
+    expect(fake.householdInvitations[0].invitedEmail).toBe('mama@example.com');
 
     const duplicate = await service.inviteToHousehold(
       owner.id,
@@ -268,10 +268,7 @@ describe('HouseholdsService + PrismaHouseholdRepository (in-memory Prisma)', () 
       fake.householdMembers.find((row) => row.userId === member.id)?.status,
     ).toBe('REMOVED');
 
-    await expectHttpError(
-      service.leaveHousehold(owner.id, created.id),
-      409,
-    );
+    await expectHttpError(service.leaveHousehold(owner.id, created.id), 409);
   });
 
   it('blocks household deletion while a bill or template exists', async () => {

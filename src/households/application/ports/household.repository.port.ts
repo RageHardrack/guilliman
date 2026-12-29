@@ -135,13 +135,17 @@ export interface RejectSettlementRecordData {
  * persists and reads rows for the household already authorized.
  */
 export abstract class HouseholdRepositoryPort {
-  abstract createHousehold(data: CreateHouseholdData): Promise<HouseholdSummary>;
+  abstract createHousehold(
+    data: CreateHouseholdData,
+  ): Promise<HouseholdSummary>;
   abstract listHouseholdsForUser(userId: string): Promise<HouseholdSummary[]>;
   abstract findActiveMembership(
     userId: string,
     householdId: string,
   ): Promise<HouseholdMembership | null>;
-  abstract listActiveMembers(householdId: string): Promise<HouseholdMemberView[]>;
+  abstract listActiveMembers(
+    householdId: string,
+  ): Promise<HouseholdMemberView[]>;
   abstract countActiveOwners(householdId: string): Promise<number>;
   abstract findHouseholdById(householdId: string): Promise<{
     id: string;

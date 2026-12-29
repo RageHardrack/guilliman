@@ -14,12 +14,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { CurrentUser } from '../../../auth/current-user.decorator';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
-import { SettlementsService } from '../../application/settlements.service';
-import { ConfirmSettlementDto } from '../dtos/confirm-settlement.dto';
+import { CurrentUser } from '../../../auth/current-user.decorator';
 import { CreateSettlementDto } from '../dtos/create-settlement.dto';
 import { RejectSettlementDto } from '../dtos/reject-settlement.dto';
+import { ConfirmSettlementDto } from '../dtos/confirm-settlement.dto';
+import { SettlementsService } from '../../application/settlements.service';
 
 interface AuthenticatedUser {
   userId: string;

@@ -9,10 +9,7 @@
 export type FakeHouseholdRole = 'OWNER' | 'MEMBER';
 export type FakeMemberStatus = 'ACTIVE' | 'REMOVED';
 export type FakeInvitationStatus =
-  | 'PENDING'
-  | 'ACCEPTED'
-  | 'DECLINED'
-  | 'CANCELLED';
+  'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
 export type FakeSplitMethod = 'EQUAL' | 'PERCENT' | 'FIXED' | 'SHARES';
 export type FakeBillStatus = 'OPEN' | 'PARTIAL' | 'SETTLED' | 'VOID';
 export type FakeSettlementStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
@@ -301,9 +298,7 @@ export class FakeHouseholdsPrisma {
 
   seedTemplate(
     householdId: string,
-    input: Partial<
-      Omit<FakeSharedBillTemplateRow, 'id' | 'householdId'>
-    > = {},
+    input: Partial<Omit<FakeSharedBillTemplateRow, 'id' | 'householdId'>> = {},
   ): FakeSharedBillTemplateRow {
     const now = new Date('2026-01-01T00:00:00.000Z');
     const row: FakeSharedBillTemplateRow = {
@@ -576,7 +571,9 @@ export class FakeHouseholdsPrisma {
   };
 
   householdMember = {
-    findFirst: async ({ where }: Args): Promise<FakeHouseholdMemberRow | null> => {
+    findFirst: async ({
+      where,
+    }: Args): Promise<FakeHouseholdMemberRow | null> => {
       const found = this.householdMembers.find((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
@@ -626,8 +623,7 @@ export class FakeHouseholdsPrisma {
     create: async ({ data }: Args): Promise<FakeHouseholdMemberRow> => {
       const existing = this.householdMembers.find(
         (row) =>
-          row.householdId === data?.householdId &&
-          row.userId === data?.userId,
+          row.householdId === data?.householdId && row.userId === data?.userId,
       );
       if (existing) {
         throw new Error('Unique constraint failed on householdId, userId');
@@ -662,10 +658,7 @@ export class FakeHouseholdsPrisma {
       }
       return copy(found);
     },
-    updateMany: async ({
-      where,
-      data,
-    }: Args): Promise<{ count: number }> => {
+    updateMany: async ({ where, data }: Args): Promise<{ count: number }> => {
       const rows = this.householdMembers.filter((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
@@ -681,7 +674,11 @@ export class FakeHouseholdsPrisma {
       }
       return { count: rows.length };
     },
-    upsert: async ({ where, update, create }: {
+    upsert: async ({
+      where,
+      update,
+      create,
+    }: {
       where: {
         householdId_userId?: { householdId: string; userId: string };
       };
@@ -730,8 +727,7 @@ export class FakeHouseholdsPrisma {
         householdId: String(data?.householdId),
         invitedEmail: String(data?.invitedEmail),
         invitedByUserId: String(data?.invitedByUserId),
-        status:
-          (data?.status as FakeInvitationStatus | undefined) ?? 'PENDING',
+        status: (data?.status as FakeInvitationStatus | undefined) ?? 'PENDING',
         respondedAt: (data?.respondedAt as Date | null | undefined) ?? null,
         createdAt: now,
         updatedAt: now,
@@ -739,13 +735,17 @@ export class FakeHouseholdsPrisma {
       this.householdInvitations.push(row);
       return copy(row);
     },
-    findFirst: async ({ where }: Args): Promise<FakeHouseholdInvitationRow | null> => {
+    findFirst: async ({
+      where,
+    }: Args): Promise<FakeHouseholdInvitationRow | null> => {
       const found = this.householdInvitations.find((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
       return found ? copy(found) : null;
     },
-    findUnique: async ({ where }: Args): Promise<FakeHouseholdInvitationRow | null> => {
+    findUnique: async ({
+      where,
+    }: Args): Promise<FakeHouseholdInvitationRow | null> => {
       const found = this.householdInvitations.find(
         (row) => row.id === where?.id,
       );
@@ -779,10 +779,7 @@ export class FakeHouseholdsPrisma {
         return enriched;
       });
     },
-    updateMany: async ({
-      where,
-      data,
-    }: Args): Promise<{ count: number }> => {
+    updateMany: async ({ where, data }: Args): Promise<{ count: number }> => {
       const rows = this.householdInvitations.filter((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
@@ -817,7 +814,16 @@ export class FakeHouseholdsPrisma {
       );
       return found ? copy(found) : null;
     },
-    create: async ({ data }: Args): Promise<FakeTransactionRow> => {
+    create: async ({
+      data,
+    }: {
+      data?: Record<string, unknown> & {
+        type?: string;
+        taxCategory?: string;
+        taxDocumentType?: string;
+        taxDeductionType?: string;
+      };
+    }): Promise<FakeTransactionRow> => {
       const now = new Date();
       const type = String(data?.type ?? 'EXPENSE');
       const row: FakeTransactionRow = {
@@ -826,14 +832,12 @@ export class FakeHouseholdsPrisma {
         accountId: String(data?.accountId),
         destinationAccountId:
           (data?.destinationAccountId as string | null | undefined) ?? null,
-        categoryId:
-          (data?.categoryId as string | null | undefined) ?? null,
+        categoryId: (data?.categoryId as string | null | undefined) ?? null,
         amount: Number(data?.amount),
         destinationAmount:
           (data?.destinationAmount as number | null | undefined) ??
           (type === 'TRANSFER' ? Number(data?.amount) : null),
-        exchangeRate:
-          (data?.exchangeRate as number | null | undefined) ?? null,
+        exchangeRate: (data?.exchangeRate as number | null | undefined) ?? null,
         recurringIncomeId:
           (data?.recurringIncomeId as string | null | undefined) ?? null,
         type,
@@ -849,8 +853,7 @@ export class FakeHouseholdsPrisma {
           (data?.taxPaymentConcept as string | null | undefined) ?? null,
         taxPaymentPeriod:
           (data?.taxPaymentPeriod as string | null | undefined) ?? null,
-        settlementId:
-          (data?.settlementId as string | null | undefined) ?? null,
+        settlementId: (data?.settlementId as string | null | undefined) ?? null,
         createdAt: now,
         updatedAt: now,
       };
@@ -876,9 +879,7 @@ export class FakeHouseholdsPrisma {
         throw new Error(`Account ${String(where?.id)} not found`);
       }
       const balance = data?.balance as
-        | number
-        | { increment?: number; decrement?: number }
-        | undefined;
+        number | { increment?: number; decrement?: number } | undefined;
       if (typeof balance === 'number') {
         found.balance = balance;
       } else if (balance && typeof balance === 'object') {
@@ -894,7 +895,9 @@ export class FakeHouseholdsPrisma {
   };
 
   templateParticipant = {
-    findMany: async ({ where }: Args): Promise<FakeTemplateParticipantRow[]> => {
+    findMany: async ({
+      where,
+    }: Args): Promise<FakeTemplateParticipantRow[]> => {
       return this.templateParticipants
         .filter((row) =>
           matchesWhere(row as unknown as Record<string, unknown>, where),
@@ -904,8 +907,7 @@ export class FakeHouseholdsPrisma {
     create: async ({ data }: Args): Promise<FakeTemplateParticipantRow> => {
       const existing = this.templateParticipants.find(
         (row) =>
-          row.templateId === data?.templateId &&
-          row.userId === data?.userId,
+          row.templateId === data?.templateId && row.userId === data?.userId,
       );
       if (existing) {
         const error = new Error('Unique constraint failed') as Error & {
@@ -977,9 +979,7 @@ export class FakeHouseholdsPrisma {
       }
       return rows.map(copy);
     },
-    create: async ({
-      data,
-    }: Args): Promise<FakeSharedBillTemplateRow> => {
+    create: async ({ data }: Args): Promise<FakeSharedBillTemplateRow> => {
       const now = new Date();
       const row: FakeSharedBillTemplateRow = {
         id: typeof data?.id === 'string' ? data.id : this.nextId('template'),
@@ -1067,15 +1067,11 @@ export class FakeHouseholdsPrisma {
         matchesWhere(row as unknown as Record<string, unknown>, where),
       ).length;
     },
-    findUnique: async ({
-      where,
-    }: Args): Promise<FakeSharedBillRow | null> => {
+    findUnique: async ({ where }: Args): Promise<FakeSharedBillRow | null> => {
       const found = this.sharedBills.find((row) => row.id === where?.id);
       return found ? copy(found) : null;
     },
-    findFirst: async ({
-      where,
-    }: Args): Promise<FakeSharedBillRow | null> => {
+    findFirst: async ({ where }: Args): Promise<FakeSharedBillRow | null> => {
       const found = this.sharedBills.find((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
@@ -1104,8 +1100,7 @@ export class FakeHouseholdsPrisma {
         typeof data?.periodKey === 'string' ? data.periodKey : null;
       if (templateId && periodKey) {
         const existing = this.sharedBills.find(
-          (row) =>
-            row.templateId === templateId && row.periodKey === periodKey,
+          (row) => row.templateId === templateId && row.periodKey === periodKey,
         );
         if (existing) {
           const error = new Error('Unique constraint failed') as Error & {
@@ -1116,8 +1111,7 @@ export class FakeHouseholdsPrisma {
         }
       }
       const now = new Date();
-      const createdAt =
-        data?.createdAt instanceof Date ? data.createdAt : now;
+      const createdAt = data?.createdAt instanceof Date ? data.createdAt : now;
       const row: FakeSharedBillRow = {
         id: typeof data?.id === 'string' ? data.id : this.nextId('bill'),
         householdId: String(data?.householdId),
@@ -1170,10 +1164,7 @@ export class FakeHouseholdsPrisma {
       found.updatedAt = new Date();
       return copy(found);
     },
-    updateMany: async ({
-      where,
-      data,
-    }: Args): Promise<{ count: number }> => {
+    updateMany: async ({ where, data }: Args): Promise<{ count: number }> => {
       const rows = this.sharedBills.filter((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
@@ -1209,8 +1200,7 @@ export class FakeHouseholdsPrisma {
     },
     create: async ({ data }: Args): Promise<FakeSharedBillShareRow> => {
       const existing = this.sharedBillShares.find(
-        (row) =>
-          row.billId === data?.billId && row.userId === data?.userId,
+        (row) => row.billId === data?.billId && row.userId === data?.userId,
       );
       if (existing) {
         const error = new Error('Unique constraint failed') as Error & {
@@ -1233,10 +1223,7 @@ export class FakeHouseholdsPrisma {
       this.sharedBillShares.push(row);
       return copy(row);
     },
-    update: async ({
-      where,
-      data,
-    }: Args): Promise<FakeSharedBillShareRow> => {
+    update: async ({ where, data }: Args): Promise<FakeSharedBillShareRow> => {
       const found = this.sharedBillShares.find((row) => row.id === where?.id);
       if (!found) {
         throw new Error(`SharedBillShare ${String(where?.id)} not found`);
@@ -1252,10 +1239,7 @@ export class FakeHouseholdsPrisma {
       found.updatedAt = new Date();
       return copy(found);
     },
-    updateMany: async ({
-      where,
-      data,
-    }: Args): Promise<{ count: number }> => {
+    updateMany: async ({ where, data }: Args): Promise<{ count: number }> => {
       const rows = this.sharedBillShares.filter((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );
@@ -1305,7 +1289,11 @@ export class FakeHouseholdsPrisma {
       const found = this.settlements.find((row) => row.id === where?.id);
       return found ? copy(found) : null;
     },
-    create: async ({ data }: Args): Promise<FakeSettlementRow> => {
+    create: async ({
+      data,
+    }: {
+      data?: Record<string, unknown> & { currency?: string };
+    }): Promise<FakeSettlementRow> => {
       const now = new Date();
       const row: FakeSettlementRow = {
         id: typeof data?.id === 'string' ? data.id : this.nextId('settlement'),
@@ -1321,8 +1309,7 @@ export class FakeHouseholdsPrisma {
           typeof data?.paidCurrency === 'string' ? data.paidCurrency : null,
         exchangeRate:
           typeof data?.exchangeRate === 'number' ? data.exchangeRate : null,
-        status:
-          (data?.status as FakeSettlementStatus | undefined) ?? 'PENDING',
+        status: (data?.status as FakeSettlementStatus | undefined) ?? 'PENDING',
         markedByUserId: String(data?.markedByUserId),
         confirmedByUserId:
           typeof data?.confirmedByUserId === 'string'
@@ -1366,10 +1353,7 @@ export class FakeHouseholdsPrisma {
       found.updatedAt = new Date();
       return copy(found);
     },
-    updateMany: async ({
-      where,
-      data,
-    }: Args): Promise<{ count: number }> => {
+    updateMany: async ({ where, data }: Args): Promise<{ count: number }> => {
       const rows = this.settlements.filter((row) =>
         matchesWhere(row as unknown as Record<string, unknown>, where),
       );

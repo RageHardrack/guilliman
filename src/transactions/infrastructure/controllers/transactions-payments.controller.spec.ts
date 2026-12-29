@@ -65,7 +65,7 @@ describe('TransactionsController — SUNAT payment concept and period (S5, S6)',
       date: new Date('2026-11-20T15:00:00.000Z'),
       note: 'Pago SUNAT',
       ...overrides,
-    } as CreateBody)) as Record<string, unknown>;
+    })) as Record<string, unknown>;
 
   it('criterion 27: accepts and returns every valid concept/period pair on create, update and list', async () => {
     const validPairs: Array<[string, string]> = [
@@ -216,7 +216,7 @@ describe('TransactionsController — SUNAT payment concept and period (S5, S6)',
     const failure: unknown = await controller
       .update(String(created.id), user, {
         taxPaymentPeriod: '2026-11',
-      } as UpdateBody)
+      })
       .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(BadRequestException);

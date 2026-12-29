@@ -1,22 +1,22 @@
 import { Module } from '@nestjs/common';
 
-import { PrismaModule } from '../infrastructure/database/prisma/prisma.module';
-import { TransactionsModule } from '../transactions/transactions.module';
 import { BillsService } from './application/bills.service';
-import { HouseholdsService } from './application/households.service';
-import { HouseholdAccessPolicy } from './application/household-access.policy';
-import { SettlementsService } from './application/settlements.service';
 import { TemplatesService } from './application/templates.service';
-import { HouseholdRepositoryPort } from './application/ports/household.repository.port';
+import { HouseholdsService } from './application/households.service';
+import { SettlementsService } from './application/settlements.service';
+import { TransactionsModule } from '../transactions/transactions.module';
+import { HouseholdAccessPolicy } from './application/household-access.policy';
+import { PrismaModule } from '../infrastructure/database/prisma/prisma.module';
 import { BillsController } from './infrastructure/controllers/bills.controller';
+import { HouseholdRepositoryPort } from './application/ports/household.repository.port';
+import { TemplatesController } from './infrastructure/controllers/templates.controller';
 import { HouseholdsController } from './infrastructure/controllers/households.controller';
 import { InvitationsController } from './infrastructure/controllers/invitations.controller';
+import { PrismaHouseholdRepository } from './infrastructure/adapters/prisma-household.repository';
 import {
   SettlementsController,
   ShareSettlementsController,
 } from './infrastructure/controllers/settlements.controller';
-import { TemplatesController } from './infrastructure/controllers/templates.controller';
-import { PrismaHouseholdRepository } from './infrastructure/adapters/prisma-household.repository';
 
 @Module({
   imports: [PrismaModule, TransactionsModule],

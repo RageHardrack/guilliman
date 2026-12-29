@@ -18,11 +18,11 @@ import {
 } from '@nestjs/common';
 
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
-import { CurrentUser } from '../../../auth/current-user.decorator';
-import { HouseholdsService } from '../../application/households.service';
 import { CreateHouseholdDto } from '../dtos/create-household.dto';
 import { RenameHouseholdDto } from '../dtos/rename-household.dto';
+import { CurrentUser } from '../../../auth/current-user.decorator';
 import { CreateInvitationDto } from '../dtos/create-invitation.dto';
+import { HouseholdsService } from '../../application/households.service';
 
 interface AuthenticatedUser {
   userId: string;
@@ -94,11 +94,7 @@ export class HouseholdsController {
     @Param('id') id: string,
     @Body() dto: CreateInvitationDto,
   ) {
-    return this.householdsService.inviteToHousehold(
-      user.userId,
-      id,
-      dto.email,
-    );
+    return this.householdsService.inviteToHousehold(user.userId, id, dto.email);
   }
 
   @Get(':id/invitations')
@@ -138,10 +134,7 @@ export class HouseholdsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Leave a household as the caller' })
   @ApiResponse({ status: 409, description: 'Unsettled shares or last owner' })
-  async leave(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-  ) {
+  async leave(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.householdsService.leaveHousehold(user.userId, id);
   }
 
@@ -158,5 +151,4 @@ export class HouseholdsController {
       invitationId,
     );
   }
-
 }

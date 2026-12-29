@@ -8,14 +8,10 @@
  * for future migrations, and a secret-free verification block.
  */
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 
-const SQL_PATH = join(
-  dirname(fileURLToPath(import.meta.url)),
-  'split-roles.sql',
-);
+const SQL_PATH = join(__dirname, 'split-roles.sql');
 
 let sql = '';
 try {

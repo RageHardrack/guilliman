@@ -49,7 +49,7 @@ describe('MCP module wiring', () => {
       []) as unknown[];
     const routes = controllers.flatMap((controller) => {
       const shape = controller as { prototype: object; name: string };
-      const prefix = Reflect.getMetadata(PATH_METADATA, controller) as string;
+      const prefix = Reflect.getMetadata(PATH_METADATA, shape) as string;
       return Object.getOwnPropertyNames(shape.prototype).flatMap((handler) => {
         const fn = shape.prototype[handler as keyof object] as unknown;
         if (typeof fn !== 'function') {

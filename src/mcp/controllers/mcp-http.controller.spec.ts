@@ -44,9 +44,12 @@ function user(id: string, email: string): User {
     password: 'hash',
     role: Role.ADMIN,
     isActive: true,
+    tokenVersion: 0,
     taxProfileEnabled: true,
     taxCountry: 'PE',
     taxRuc: '10705438233',
+    taxPaymentCategoryId: null,
+    timezone: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -95,9 +98,22 @@ function lookup(
  * turning it off keeps the default Fastify JSON parser, which is what refuses an
  * empty body, so the 405 can be proven independent of the app's own parser.
  */
+/** Every Prisma method the read-only MCP tools call, as a mock. */
+type MockFn = ReturnType<typeof vi.fn>;
+
+interface FakePrisma {
+  user: { findUnique: MockFn; findFirst: MockFn };
+  account: { findMany: MockFn; findUnique: MockFn; update: MockFn };
+  loan: { findMany: MockFn; findUnique: MockFn; update: MockFn };
+  loanPayment: { create: MockFn };
+  transaction: { findMany: MockFn; create: MockFn };
+  category: { findFirst: MockFn };
+  $transaction: MockFn;
+}
+
 interface Harness {
   app: NestFastifyApplication;
-  prisma: Record<string, unknown>;
+  prisma: FakePrisma;
   fiscalTools: FiscalTools;
   findTokenByHash: ReturnType<typeof vi.fn>;
   markUsed: ReturnType<typeof vi.fn>;
@@ -135,7 +151,7 @@ async function bootHarness(productionParsers: boolean): Promise<Harness> {
 
   // The real FinanceTools over a mocked Prisma: the no-write and owner-scope
   // claims are then proven at the database boundary, not at a stub.
-  const prisma: Record<string, unknown> = {
+  const prisma: FakePrisma = {
     user: {
       findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn().mockResolvedValue(null),
@@ -208,7 +224,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
   let harness: Harness | undefined;
   let app: NestFastifyApplication;
   let fiscalTools: FiscalTools;
-  let prisma: Record<string, unknown>;
+  let prisma: FakePrisma;
   let findTokenByHash: ReturnType<typeof vi.fn>;
   let markUsed: ReturnType<typeof vi.fn>;
 
@@ -227,7 +243,7 @@ describe('POST /api/v1/mcp (Streamable HTTP, stateless)', () => {
     id: number,
     name: string,
     args: Record<string, unknown>,
-    token: string,
+    token?: string,
   ) => post(rpc(id, 'tools/call', { name, arguments: args }), token);
 
   beforeEach(async () => {

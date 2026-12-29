@@ -13,6 +13,9 @@ type CreateBody = Parameters<TransactionsController['create']>[1] & {
   taxPaymentPeriod?: string | null;
 };
 type UpdateBody = Record<string, unknown>;
+type CreatedTransaction = Awaited<
+  ReturnType<TransactionsController['create']>
+>;
 
 const user = { userId: 'user-1' };
 
@@ -56,8 +59,8 @@ describe('TransactionsController — SUNAT payment concept and period (S5, S6)',
 
   const createExpense = async (
     overrides: Partial<CreateBody> = {},
-  ): Promise<Record<string, unknown>> =>
-    (await controller.create(user, {
+  ): Promise<CreatedTransaction> =>
+    controller.create(user, {
       userId: 'ignored',
       accountId: 'acc-pen',
       amount: 50,
@@ -65,10 +68,12 @@ describe('TransactionsController — SUNAT payment concept and period (S5, S6)',
       date: new Date('2026-11-20T15:00:00.000Z'),
       note: 'Pago SUNAT',
       ...overrides,
-    })) as Record<string, unknown>;
+    });
 
   it('criterion 27: accepts and returns every valid concept/period pair on create, update and list', async () => {
-    const validPairs: Array<[string, string]> = [
+    const validPairs: Array<
+      [NonNullable<CreateBody['taxPaymentConcept']>, string]
+    > = [
       ['FOURTH_CATEGORY_ADVANCE', '2026-11'],
       ['ANNUAL_REGULARIZATION', '2026'],
       ['FINE', '2026'],
@@ -91,18 +96,16 @@ describe('TransactionsController — SUNAT payment concept and period (S5, S6)',
       taxPaymentConcept: 'FOURTH_CATEGORY_ADVANCE',
       taxPaymentPeriod: '2026-11',
     });
-    const updated = (await controller.update(String(target.id), user, {
+    const updated = await controller.update(String(target.id), user, {
       taxPaymentConcept: 'ANNUAL_REGULARIZATION',
       taxPaymentPeriod: '2026',
-    } as UpdateBody)) as Record<string, unknown>;
+    } as UpdateBody);
     expect(updated).toMatchObject({
       taxPaymentConcept: 'ANNUAL_REGULARIZATION',
       taxPaymentPeriod: '2026',
     });
 
-    const listed = (await controller.findByUserId(user)) as Array<
-      Record<string, unknown>
-    >;
+    const listed = await controller.findByUserId(user);
     expect(listed.find((row) => row.id === target.id)).toMatchObject({
       taxPaymentConcept: 'ANNUAL_REGULARIZATION',
       taxPaymentPeriod: '2026',
@@ -203,9 +206,7 @@ describe('TransactionsController — SUNAT payment concept and period (S5, S6)',
     expect(created.taxPaymentConcept).toBeNull();
     expect(created.taxPaymentPeriod).toBeNull();
 
-    const listed = (await controller.findByUserId(user)) as Array<
-      Record<string, unknown>
-    >;
+    const listed = await controller.findByUserId(user);
     expect(listed[0].taxPaymentConcept).toBeNull();
     expect(listed[0].taxPaymentPeriod).toBeNull();
   });

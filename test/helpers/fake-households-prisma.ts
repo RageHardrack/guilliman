@@ -298,7 +298,9 @@ export class FakeHouseholdsPrisma {
 
   seedTemplate(
     householdId: string,
-    input: Partial<Omit<FakeSharedBillTemplateRow, 'id' | 'householdId'>> = {},
+    input: Partial<Omit<FakeSharedBillTemplateRow, 'id' | 'householdId'>> & {
+      id?: string;
+    } = {},
   ): FakeSharedBillTemplateRow {
     const now = new Date('2026-01-01T00:00:00.000Z');
     const row: FakeSharedBillTemplateRow = {

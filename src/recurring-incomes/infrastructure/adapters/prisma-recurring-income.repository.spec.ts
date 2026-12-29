@@ -51,11 +51,26 @@ interface OwnedRow {
   type?: string;
 }
 
+/** The account owner check reads the row currency to decide the FX rate. */
+interface OwnedAccountRow {
+  id: string;
+  userId: string;
+  currency: string;
+}
+
 interface OwnerCheckDelegateDouble {
   findFirst: Mock<
     (args: {
       where: { id: string; userId: string };
     }) => Promise<OwnedRow | null>
+  >;
+}
+
+interface AccountOwnerDelegateDouble {
+  findFirst: Mock<
+    (args: {
+      where: { id: string; userId: string };
+    }) => Promise<OwnedAccountRow | null>
   >;
 }
 
@@ -69,7 +84,7 @@ interface PrismaDouble {
   user: { findUnique: ReturnType<typeof vi.fn> };
   recurringIncome: RecurringIncomeDelegateDouble;
   transaction: { delete: ReturnType<typeof vi.fn> };
-  account: OwnerCheckDelegateDouble;
+  account: AccountOwnerDelegateDouble;
   category: OwnerCheckDelegateDouble;
   $transaction: Mock<
     (fn: (tx: InteractiveTxDouble) => Promise<unknown>) => Promise<unknown>
@@ -248,7 +263,7 @@ describe('PrismaRecurringIncomeRepository', () => {
       prisma.account.findFirst.mockImplementation(async (args) =>
         args.where.id === 'acc-foreign'
           ? null
-          : { id: 'acc-pen', userId: 'user-1' },
+          : { id: 'acc-pen', userId: 'user-1', currency: 'PEN' },
       );
 
       await expect(

@@ -36,9 +36,11 @@ describe('FinanceTools', () => {
     password: 'hash',
     role: Role.ADMIN,
     isActive: true,
+    tokenVersion: 0,
     taxProfileEnabled: true,
     taxCountry: 'PE',
     taxRuc: '10705438233',
+    taxPaymentCategoryId: null,
     // L5.2: no stored zone yet, so these tools keep the UTC calendar.
     timezone: null,
     createdAt: new Date(),
@@ -557,10 +559,12 @@ describe('FinanceTools', () => {
       balance: 1000,
     });
     resolveExchangeRate.execute.mockResolvedValue(3.398);
-    (prisma.transaction.create as any).mockImplementation(async ({ data }) => ({
-      id: 'tx-usd-1',
-      ...data,
-    }));
+    (prisma.transaction.create as any).mockImplementation(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'tx-usd-1',
+        ...data,
+      }),
+    );
     (prisma.account.update as any).mockResolvedValue({
       id: 'acc-usd',
       balance: 1600,
@@ -598,10 +602,12 @@ describe('FinanceTools', () => {
       balance: 1000,
     });
     resolveExchangeRate.execute.mockResolvedValue(null);
-    (prisma.transaction.create as any).mockImplementation(async ({ data }) => ({
-      id: 'tx-usd-2',
-      ...data,
-    }));
+    (prisma.transaction.create as any).mockImplementation(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'tx-usd-2',
+        ...data,
+      }),
+    );
     (prisma.account.update as any).mockResolvedValue({
       id: 'acc-usd',
       balance: 1600,
@@ -629,10 +635,12 @@ describe('FinanceTools', () => {
       currency: 'USD',
       balance: 1000,
     });
-    (prisma.transaction.create as any).mockImplementation(async ({ data }) => ({
-      id: 'tx-usd-3',
-      ...data,
-    }));
+    (prisma.transaction.create as any).mockImplementation(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'tx-usd-3',
+        ...data,
+      }),
+    );
     (prisma.account.update as any).mockResolvedValue({
       id: 'acc-usd',
       balance: 1600,

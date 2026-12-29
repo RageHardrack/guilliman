@@ -173,6 +173,14 @@ interface Args {
   orderBy?: Record<string, string>;
 }
 
+/**
+ * Reads one sort field from a fake row. Fake rows are plain objects, not an
+ * index-signature record, so the field is looked up by name.
+ */
+function sortValue(row: object, field: string): unknown {
+  return Object.entries(row).find(([key]) => key === field)?.[1];
+}
+
 export class FakePrisma {
   users: FakeUser[] = [];
   accounts: FakeAccount[] = [];
@@ -199,7 +207,7 @@ export class FakePrisma {
     return { ...row, account: { currency: account?.currency ?? 'USD' } };
   }
 
-  private sortRows<T extends Record<string, unknown>>(
+  private sortRows<T extends object>(
     rows: T[],
     orderBy: Record<string, string> | undefined,
   ): T[] {
@@ -212,8 +220,8 @@ export class FakePrisma {
     }
     const sign = direction === 'desc' ? -1 : 1;
     return [...rows].sort((left, right) => {
-      const a = left[field];
-      const b = right[field];
+      const a = sortValue(left, field);
+      const b = sortValue(right, field);
       if (a instanceof Date && b instanceof Date) {
         return (a.getTime() - b.getTime()) * sign;
       }

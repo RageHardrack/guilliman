@@ -15,15 +15,11 @@
  * `guilliman/.env` (like the app does) and dotenv never overrides a name that is
  * already present: an untracked local key must not change what these tests prove.
  */
-import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test, expect, describe } from 'bun:test';
 
-const SCRIPT = join(
-  dirname(fileURLToPath(import.meta.url)),
-  'stream-local-seed.ts',
-);
+const SCRIPT = join(__dirname, 'stream-local-seed.ts');
 
 const LOCAL_URL =
   'postgresql://guilliman_user:guilliman_secret@localhost:5434/guilliman_db?schema=public';

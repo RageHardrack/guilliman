@@ -8,7 +8,8 @@
   "scripts": {
     "build": "nest build",
     "typecheck": "bun check",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format": "bun fmt \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format:check": "bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "SWAGGER_ENABLED=true PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nest start",
     "start:dev": "SWAGGER_ENABLED=true PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nest start --watch",
     "start:dev:http": "SWAGGER_ENABLED=true PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nest start --watch",

@@ -53,6 +53,9 @@ jobs:
       - name: Generate Prisma Client
         run: bun x prisma generate
 
+      - name: Type check
+        run: bun run typecheck
+
       - name: Check migrations for destructive SQL
         run: bun run scripts/check-migration-sql.ts
 

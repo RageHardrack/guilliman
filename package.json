@@ -7,6 +7,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
+    "typecheck": "bun check",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "SWAGGER_ENABLED=true PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nest start",
     "start:dev": "SWAGGER_ENABLED=true PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run nest start --watch",
@@ -64,6 +65,7 @@
     "@nestjs/testing": "^11.2.14",
     "@trivago/prettier-plugin-sort-imports": "^6.1.2",
     "@types/bcrypt": "^6.0.0",
+    "@types/bun": "^1.5.0",
     "@types/node": "^24.19.5",
     "@types/passport-jwt": "^4.0.2",
     "@types/pg": "^8.23.1",

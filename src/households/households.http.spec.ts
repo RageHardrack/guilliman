@@ -6,11 +6,11 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AuthModule } from '../auth/auth.module';
+import { HouseholdsModule } from './households.module';
 import { createFastifyAdapter } from '../common/http/fastify-adapter';
 import { configureValidation } from '../common/validation/configure-validation';
-import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
-import { HouseholdsModule } from './households.module';
 import { FakeHouseholdsPrisma } from '../../test/helpers/fake-households-prisma';
+import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 
 const JWT_SECRET = 't'.repeat(32);
 const LEON_JWT_SECRET = 'l'.repeat(32);
@@ -62,7 +62,7 @@ async function createHousehold(
     payload: { name },
   });
   expect(res.statusCode).toBe(201);
-  return res.json() as HouseholdBody;
+  return res.json<HouseholdBody>();
 }
 
 describe('Households, invitations and authorization (HTTP contract)', () => {
@@ -247,10 +247,10 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       });
 
       expect(res.statusCode).toBe(200);
-      const body = res.json() as {
+      const body = res.json<{
         role: string;
         members: Array<Record<string, unknown>>;
-      };
+      }>();
       expect(body.role).toBe('MEMBER');
       expect(body.members).toHaveLength(2);
       expect(body.members.map((row) => row.email).sort()).toEqual([
@@ -297,14 +297,8 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         id: expect.any(String),
         status: 'PENDING',
       });
-      expect(Object.keys(registered.json()).sort()).toEqual([
-        'id',
-        'status',
-      ]);
-      expect(Object.keys(unregistered.json()).sort()).toEqual([
-        'id',
-        'status',
-      ]);
+      expect(Object.keys(registered.json()).sort()).toEqual(['id', 'status']);
+      expect(Object.keys(unregistered.json()).sort()).toEqual(['id', 'status']);
     });
 
     it('returns the existing pending row instead of writing a duplicate', async () => {
@@ -340,11 +334,11 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         });
 
         expect(res.statusCode).toBe(400);
-        const body = res.json() as {
+        const body = res.json<{
           statusCode: number;
           error: string;
           message: unknown;
-        };
+        }>();
         expect(body.statusCode).toBe(400);
         expect(body.error).toBe('Bad Request');
         expect(Array.isArray(body.message)).toBe(true);
@@ -371,7 +365,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         headers: authHeaders(mama),
       });
       expect(mine.statusCode).toBe(200);
-      const rows = mine.json() as Array<Record<string, unknown>>;
+      const rows = mine.json<Array<Record<string, unknown>>>();
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({
         id: invited.json().id,
@@ -397,8 +391,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       });
       expect(
         fake.householdMembers.find(
-          (row) =>
-            row.householdId === created.id && row.userId === mama.id,
+          (row) => row.householdId === created.id && row.userId === mama.id,
         ),
       ).toMatchObject({ role: 'MEMBER', status: 'ACTIVE' });
     });
@@ -413,7 +406,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         payload: { email: 'mama@example.com' },
       });
       expect(res.statusCode).toBe(201);
-      return (res.json() as { id: string }).id;
+      return res.json<{ id: string }>().id;
     }
 
     it('accepting twice answers 409 and writes nothing the second time', async () => {
@@ -582,7 +575,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
           payload: { email },
         });
         expect(res.statusCode).toBe(201);
-        return (res.json() as { id: string }).id;
+        return res.json<{ id: string }>().id;
       };
       const pendingByOwner = await invite(owner, 'mama@example.com');
       const pendingByMember = await invite(member, 'pending@example.com');
@@ -609,14 +602,15 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         headers: authHeaders(member),
       });
       expect(res.statusCode).toBe(200);
-      const rows = res.json() as Array<Record<string, unknown>>;
+      const rows = res.json<Array<Record<string, unknown>>>();
       expect(rows).toHaveLength(2);
       expect(rows.map((row) => row.id).sort()).toEqual(
         [pendingByOwner, pendingByMember].sort(),
       );
-      expect(
-        rows.map((row) => row.invitedEmail).sort(),
-      ).toEqual(['mama@example.com', 'pending@example.com']);
+      expect(rows.map((row) => row.invitedEmail).sort()).toEqual([
+        'mama@example.com',
+        'pending@example.com',
+      ]);
       for (const row of rows) {
         expect(Object.keys(row).sort()).toEqual([
           'createdAt',
@@ -710,7 +704,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       });
       expect(members.statusCode).toBe(200);
       expect(
-        (members.json() as Array<{ id: string }>).map((row) => row.id),
+        members.json<Array<{ id: string }>>().map((row) => row.id),
       ).toEqual([owner.id]);
     });
 
@@ -1097,7 +1091,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       });
       expect(byStatus.statusCode).toBe(200);
       expect(
-        (byStatus.json() as Array<{ id: string }>).map((row) => row.id),
+        byStatus.json<Array<{ id: string }>>().map((row) => row.id),
       ).toEqual(['bill-partial']);
 
       const byRange = await app!.inject({
@@ -1109,7 +1103,8 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       });
       expect(byRange.statusCode).toBe(200);
       expect(
-        (byRange.json() as Array<{ id: string }>)
+        byRange
+          .json<Array<{ id: string }>>()
           .map((row) => row.id)
           .sort(),
       ).toEqual(['bill-partial', 'bill-void']);
@@ -1123,7 +1118,7 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
       });
       expect(combined.statusCode).toBe(200);
       expect(
-        (combined.json() as Array<{ id: string }>).map((row) => row.id),
+        combined.json<Array<{ id: string }>>().map((row) => row.id),
       ).toEqual(['bill-open']);
     });
   });
@@ -1132,24 +1127,27 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
     it.each([
       ['from', '2026-13-05'],
       ['to', 'not-a-date'],
-    ])('rejects a malformed %s filter with the standard envelope', async (field, value) => {
-      const created = await createHousehold(app!, owner);
-      const snapshot = JSON.stringify(fake);
+    ])(
+      'rejects a malformed %s filter with the standard envelope',
+      async (field, value) => {
+        const created = await createHousehold(app!, owner);
+        const snapshot = JSON.stringify(fake);
 
-      const res = await app!.inject({
-        method: 'GET',
-        url: `${URL}/households/${created.id}/bills?${field}=${encodeURIComponent(value)}`,
-        headers: authHeaders(owner),
-      });
+        const res = await app!.inject({
+          method: 'GET',
+          url: `${URL}/households/${created.id}/bills?${field}=${encodeURIComponent(value)}`,
+          headers: authHeaders(owner),
+        });
 
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({
-        statusCode: 400,
-        message: `${field} must be a valid ISO 8601 date string`,
-        error: 'Bad Request',
-      });
-      expect(JSON.stringify(fake)).toBe(snapshot);
-    });
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toEqual({
+          statusCode: 400,
+          message: `${field} must be a valid ISO 8601 date string`,
+          error: 'Bad Request',
+        });
+        expect(JSON.stringify(fake)).toBe(snapshot);
+      },
+    );
   });
 
   describe('AC9 — bill and balance payloads never leak payer-private fields', () => {
@@ -1289,7 +1287,10 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         headers: authHeaders(owner),
       });
       expect(
-        (list.json() as Array<{ id: string }>).map((row) => row.id).sort(),
+        list
+          .json<Array<{ id: string }>>()
+          .map((row) => row.id)
+          .sort(),
       ).toEqual([householdA.id, householdB.id].sort());
 
       const detailA = await app!.inject({
@@ -1298,9 +1299,9 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         headers: authHeaders(owner),
       });
       expect(detailA.statusCode).toBe(200);
-      const detailABody = detailA.json() as {
+      const detailABody = detailA.json<{
         members: Array<{ id: string }>;
-      };
+      }>();
       expect(detailABody.members.map((row) => row.id).sort()).toEqual(
         [owner.id, otherA.id].sort(),
       );
@@ -1313,7 +1314,8 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         headers: authHeaders(owner),
       });
       expect(
-        (membersA.json() as Array<{ id: string }>)
+        membersA
+          .json<Array<{ id: string }>>()
           .map((row) => row.id)
           .sort(),
       ).toEqual([owner.id, otherA.id].sort());
@@ -1324,11 +1326,13 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         headers: authHeaders(owner),
       });
       expect(billsA.statusCode).toBe(200);
-      const billsABody = billsA.json() as Array<{
-        id: string;
-        shares: Array<{ userId: string }>;
-        settlements: Array<{ id: string }>;
-      }>;
+      const billsABody = billsA.json<
+        Array<{
+          id: string;
+          shares: Array<{ userId: string }>;
+          settlements: Array<{ id: string }>;
+        }>
+      >();
       expect(billsABody.map((row) => row.id)).toEqual(['bill-a']);
       expect(
         billsABody.flatMap((row) => row.shares.map((share) => share.userId)),
@@ -1361,8 +1365,9 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         headers: authHeaders(owner),
       });
       expect(
-        (detailB.json() as { members: Array<{ id: string }> }).members
-          .map((row) => row.id)
+        detailB
+          .json<{ members: Array<{ id: string }> }>()
+          .members.map((row) => row.id)
           .sort(),
       ).toEqual([owner.id, otherB.id, ownerB.id].sort());
 
@@ -1371,9 +1376,9 @@ describe('Households, invitations and authorization (HTTP contract)', () => {
         url: `${URL}/households/${householdB.id}/bills`,
         headers: authHeaders(owner),
       });
-      expect(
-        (billsB.json() as Array<{ id: string }>).map((row) => row.id),
-      ).toEqual([billB.id]);
+      expect(billsB.json<Array<{ id: string }>>().map((row) => row.id)).toEqual(
+        [billB.id],
+      );
       expect(billsB.payload).not.toContain(billA.id);
       expect(billsB.payload).not.toContain(otherA.id);
 

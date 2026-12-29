@@ -6,11 +6,11 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AuthModule } from '../auth/auth.module';
+import { HouseholdsModule } from './households.module';
 import { createFastifyAdapter } from '../common/http/fastify-adapter';
 import { configureValidation } from '../common/validation/configure-validation';
-import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
-import { HouseholdsModule } from './households.module';
 import { FakeHouseholdsPrisma } from '../../test/helpers/fake-households-prisma';
+import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 
 const JWT_SECRET = 't'.repeat(32);
 const LEON_JWT_SECRET = 'l'.repeat(32);
@@ -104,7 +104,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       payload: { name },
     });
     expect(res.statusCode).toBe(201);
-    return res.json() as HouseholdBody;
+    return res.json<HouseholdBody>();
   }
 
   async function postTemplate(
@@ -323,7 +323,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         }),
       );
       expect(res.statusCode).toBe(201);
-      const body = res.json() as BillBody;
+      const body = res.json<BillBody>();
       const amounts = Object.fromEntries(
         body.shares.map((share) => [share.userId, share.amount]),
       );
@@ -350,10 +350,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       const res = await postBill(
         owner,
         billPayload({
-          participants: [
-            { userId: owner.id },
-            { userId: outsider.id },
-          ],
+          participants: [{ userId: owner.id }, { userId: outsider.id }],
         }),
       );
       expect(res.statusCode).toBe(400);
@@ -524,7 +521,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         }),
       );
       expect(percent.statusCode).toBe(201);
-      const percentBody = percent.json() as TemplateBody;
+      const percentBody = percent.json<TemplateBody>();
       expect(percentBody.participants).toHaveLength(2);
       expect(
         Object.fromEntries(
@@ -567,7 +564,10 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       });
       expect(list.statusCode).toBe(200);
       expect(
-        (list.json() as TemplateBody[]).map((row) => row.name).sort(),
+        list
+          .json<TemplateBody[]>()
+          .map((row) => row.name)
+          .sort(),
       ).toEqual(['Agua', 'Internet', 'Luz']);
     });
 
@@ -638,16 +638,16 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         }),
       );
       expect(created.statusCode).toBe(201);
-      const templateId = (created.json() as TemplateBody).id;
+      const templateId = created.json<TemplateBody>().id;
 
       const ownerList = await app!.inject({
         method: 'GET',
         url: `${URL}/households/${householdId}/templates`,
         headers: authHeaders(owner),
       });
-      const ownerTemplate = (ownerList.json() as TemplateBody[]).find(
-        (row) => row.id === templateId,
-      )!;
+      const ownerTemplate = ownerList
+        .json<TemplateBody[]>()
+        .find((row) => row.id === templateId)!;
       const ownerEntry = ownerTemplate.participants.find(
         (p) => p.userId === owner.id,
       )!;
@@ -662,9 +662,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         url: `${URL}/households/${householdId}/templates`,
         headers: authHeaders(member),
       });
-      const memberTemplate = (memberList.json() as TemplateBody[]).find(
-        (row) => row.id === templateId,
-      )!;
+      const memberTemplate = memberList
+        .json<TemplateBody[]>()
+        .find((row) => row.id === templateId)!;
       const ownEntryForMember = memberTemplate.participants.find(
         (p) => p.userId === member.id,
       )!;
@@ -694,9 +694,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         url: `${URL}/households/${householdId}/templates`,
         headers: authHeaders(member),
       });
-      const memberTemplateAfter = (
-        memberAfter.json() as TemplateBody[]
-      ).find((row) => row.id === templateId)!;
+      const memberTemplateAfter = memberAfter
+        .json<TemplateBody[]>()
+        .find((row) => row.id === templateId)!;
       expect(
         memberTemplateAfter.participants.find((p) => p.userId === member.id)
           ?.categoryId,
@@ -711,9 +711,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         url: `${URL}/households/${householdId}/templates`,
         headers: authHeaders(owner),
       });
-      const ownerTemplateAfter = (
-        ownerAfter.json() as TemplateBody[]
-      ).find((row) => row.id === templateId)!;
+      const ownerTemplateAfter = ownerAfter
+        .json<TemplateBody[]>()
+        .find((row) => row.id === templateId)!;
       expect(
         ownerTemplateAfter.participants.find((p) => p.userId === owner.id)
           ?.categoryId,
@@ -728,7 +728,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
     it('patches and deletes a template, clearing bill templateId on delete', async () => {
       const created = await postTemplate(owner, templatePayload());
       expect(created.statusCode).toBe(201);
-      const templateId = (created.json() as TemplateBody).id;
+      const templateId = created.json<TemplateBody>().id;
 
       const patched = await app!.inject({
         method: 'PATCH',
@@ -757,7 +757,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       expect(deleted.json()).toEqual({ success: true });
       expect(fake.sharedBillTemplates).toHaveLength(0);
       expect(fake.templateParticipants).toHaveLength(0);
-      expect(fake.sharedBills.find((row) => row.id === bill.id)?.templateId).toBeNull();
+      expect(
+        fake.sharedBills.find((row) => row.id === bill.id)?.templateId,
+      ).toBeNull();
     });
 
     it('confirm-period snapshots a bill with the real amount and rejects the same period twice', async () => {
@@ -771,7 +773,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         }),
       );
       expect(created.statusCode).toBe(201);
-      const template = created.json() as TemplateBody;
+      const template = created.json<TemplateBody>();
 
       const confirmed = await app!.inject({
         method: 'POST',
@@ -780,7 +782,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         payload: { periodKey: '2026-12', amount: 120 },
       });
       expect(confirmed.statusCode).toBe(201);
-      const bill = confirmed.json() as BillBody;
+      const bill = confirmed.json<BillBody>();
       expect(bill).toMatchObject({
         householdId,
         templateId: template.id,
@@ -840,12 +842,12 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         headers: authHeaders(owner),
       });
       expect(detail.statusCode).toBe(200);
-      expect((detail.json() as BillBody).amount).toBe(120);
+      expect(detail.json<BillBody>().amount).toBe(120);
     });
 
     it('confirm-period allows overriding splitMethod and participants and validates categories', async () => {
       const created = await postTemplate(owner, templatePayload());
-      const templateId = (created.json() as TemplateBody).id;
+      const templateId = created.json<TemplateBody>().id;
       fake.seedCategory({
         id: 'cat-owner',
         userId: owner.id,
@@ -868,7 +870,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         },
       });
       expect(confirmed.statusCode).toBe(201);
-      const bill = confirmed.json() as BillBody;
+      const bill = confirmed.json<BillBody>();
       expect(bill.splitMethod).toBe('SHARES');
       expect(
         Object.fromEntries(
@@ -898,7 +900,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
     it('recomputes shares on amount change with no confirmed settlements, preserving amountSettled', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
       expect(created.statusCode).toBe(201);
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
 
       const patched = await app!.inject({
         method: 'PATCH',
@@ -907,7 +909,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         payload: { amount: 200 },
       });
       expect(patched.statusCode).toBe(200);
-      const updated = patched.json() as BillBody;
+      const updated = patched.json<BillBody>();
       expect(updated.amount).toBe(200);
       expect(
         Object.fromEntries(
@@ -925,10 +927,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
 
     it('allows an amount change when a confirmed settled share stays covered and recomputes PARTIAL', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const memberShare = fake.sharedBillShares.find(
-        (share) =>
-          share.billId === bill.id && share.userId === member.id,
+        (share) => share.billId === bill.id && share.userId === member.id,
       )!;
       memberShare.amountSettled = 30;
       fake.seedSettlement({
@@ -947,7 +948,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         payload: { amount: 120 },
       });
       expect(patched.statusCode).toBe(200);
-      const updated = patched.json() as BillBody;
+      const updated = patched.json<BillBody>();
       expect(updated.status).toBe('PARTIAL');
       expect(
         Object.fromEntries(
@@ -964,10 +965,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
 
     it('rejects an amount change that would drop a settled share below its settled amount', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const memberShare = fake.sharedBillShares.find(
-        (share) =>
-          share.billId === bill.id && share.userId === member.id,
+        (share) => share.billId === bill.id && share.userId === member.id,
       )!;
       memberShare.amountSettled = 30;
       fake.seedSettlement({
@@ -998,10 +998,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
 
     it('recomputes SETTLED when the new amount keeps every non-payer share settled', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const memberShare = fake.sharedBillShares.find(
-        (share) =>
-          share.billId === bill.id && share.userId === member.id,
+        (share) => share.billId === bill.id && share.userId === member.id,
       )!;
       memberShare.amountSettled = 50;
       fake.seedSettlement({
@@ -1020,12 +1019,12 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         payload: { amount: 100 },
       });
       expect(patched.statusCode).toBe(200);
-      expect((patched.json() as BillBody).status).toBe('SETTLED');
+      expect(patched.json<BillBody>().status).toBe('SETTLED');
     });
 
     it('rejects editing by a non-creator member with 404 and leaves the bill unchanged', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const snapshot = writeSnapshot();
 
       const res = await app!.inject({
@@ -1040,7 +1039,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
 
     it('supports overriding participants and splitMethod on edit', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
 
       const patched = await app!.inject({
         method: 'PATCH',
@@ -1056,7 +1055,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         },
       });
       expect(patched.statusCode).toBe(200);
-      const updated = patched.json() as BillBody;
+      const updated = patched.json<BillBody>();
       expect(updated.splitMethod).toBe('SHARES');
       expect(
         Object.fromEntries(
@@ -1068,13 +1067,17 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
 
   describe('FIX B — payerCategoryId settable after bill creation (D20)', () => {
     it('lets a payer who is not the creator set only payerCategoryId, hidden from others', async () => {
-      fake.seedCategory({ id: 'cat-member', userId: member.id, name: 'Comida' });
+      fake.seedCategory({
+        id: 'cat-member',
+        userId: member.id,
+        name: 'Comida',
+      });
       const created = await postBill(
         owner,
         billPayload({ payerUserId: member.id }),
       );
       expect(created.statusCode).toBe(201);
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       expect(bill.createdById).toBe(owner.id);
       expect(bill.payerUserId).toBe(member.id);
       const sharesBefore = JSON.stringify(bill.shares);
@@ -1086,7 +1089,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         payload: { payerCategoryId: 'cat-member' },
       });
       expect(patched.statusCode).toBe(200);
-      const updated = patched.json() as BillBody;
+      const updated = patched.json<BillBody>();
       expect(updated.payerCategoryId).toBe('cat-member');
       expect(updated.amount).toBe(bill.amount);
       expect(JSON.stringify(updated.shares)).toBe(sharesBefore);
@@ -1115,7 +1118,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
     it('lets a creator who is also payer send amount and payerCategoryId together', async () => {
       fake.seedCategory({ id: 'cat-owner', userId: owner.id, name: 'Casa' });
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
 
       const patched = await app!.inject({
         method: 'PATCH',
@@ -1124,15 +1127,19 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         payload: { amount: 120, payerCategoryId: 'cat-owner' },
       });
       expect(patched.statusCode).toBe(200);
-      const updated = patched.json() as BillBody;
+      const updated = patched.json<BillBody>();
       expect(updated.amount).toBe(120);
       expect(updated.payerCategoryId).toBe('cat-owner');
     });
 
     it('rejects a non-payer sending payerCategoryId with 400 and writes nothing', async () => {
-      fake.seedCategory({ id: 'cat-member', userId: member.id, name: 'Comida' });
+      fake.seedCategory({
+        id: 'cat-member',
+        userId: member.id,
+        name: 'Comida',
+      });
       const created = await postBill(owner, billPayload());
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const snapshot = writeSnapshot();
 
       const res = await app!.inject({
@@ -1152,7 +1159,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         owner,
         billPayload({ payerUserId: member.id }),
       );
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const snapshot = writeSnapshot();
 
       const res = await app!.inject({
@@ -1172,10 +1179,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
   describe('AC20 — bill void rules and status derivation', () => {
     it('voids a bill with no confirmed settlements, excludes it from balances and returns VOID', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const memberShare = fake.sharedBillShares.find(
-        (share) =>
-          share.billId === bill.id && share.userId === member.id,
+        (share) => share.billId === bill.id && share.userId === member.id,
       )!;
       fake.seedSettlement({
         billId: bill.id,
@@ -1208,10 +1214,10 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         headers: authHeaders(owner),
       });
       expect(voided.statusCode).toBe(200);
-      expect((voided.json() as BillBody).status).toBe('VOID');
-      expect(
-        fake.sharedBills.find((row) => row.id === bill.id)?.status,
-      ).toBe('VOID');
+      expect(voided.json<BillBody>().status).toBe('VOID');
+      expect(fake.sharedBills.find((row) => row.id === bill.id)?.status).toBe(
+        'VOID',
+      );
 
       const after = await app!.inject({
         method: 'GET',
@@ -1223,10 +1229,9 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
 
     it('refuses to void with a confirmed settlement and leaves the bill unchanged', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const memberShare = fake.sharedBillShares.find(
-        (share) =>
-          share.billId === bill.id && share.userId === member.id,
+        (share) => share.billId === bill.id && share.userId === member.id,
       )!;
       fake.seedSettlement({
         billId: bill.id,
@@ -1254,7 +1259,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
 
     it('refuses void to a non-creator member with 404', async () => {
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       const snapshot = writeSnapshot();
 
       const res = await app!.inject({
@@ -1272,7 +1277,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       fake.seedTransaction({ id: 'tx-owner', userId: owner.id });
       fake.seedTransaction({ id: 'tx-member', userId: member.id });
       const created = await postBill(owner, billPayload({ amount: 100 }));
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
 
       const linked = await app!.inject({
         method: 'POST',
@@ -1284,8 +1289,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       expect(linked.json()).toEqual({ linked: true });
       expect(linked.payload).not.toContain('tx-owner');
       expect(
-        fake.sharedBills.find((row) => row.id === bill.id)
-          ?.payerTransactionId,
+        fake.sharedBills.find((row) => row.id === bill.id)?.payerTransactionId,
       ).toBe('tx-owner');
 
       const ownerDetail = await app!.inject({
@@ -1294,9 +1298,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         headers: authHeaders(owner),
       });
       expect(ownerDetail.statusCode).toBe(200);
-      expect((ownerDetail.json() as BillBody).payerTransactionId).toBe(
-        'tx-owner',
-      );
+      expect(ownerDetail.json<BillBody>().payerTransactionId).toBe('tx-owner');
 
       const memberDetail = await app!.inject({
         method: 'GET',
@@ -1326,8 +1328,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         'Referenced transaction does not belong to the user',
       );
       expect(
-        fake.sharedBills.find((row) => row.id === bill.id)
-          ?.payerTransactionId,
+        fake.sharedBills.find((row) => row.id === bill.id)?.payerTransactionId,
       ).toBe('tx-owner');
 
       const memberUnlink = await app!.inject({
@@ -1345,8 +1346,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
       expect(unlinked.statusCode).toBe(200);
       expect(unlinked.json()).toEqual({ linked: false });
       expect(
-        fake.sharedBills.find((row) => row.id === bill.id)
-          ?.payerTransactionId,
+        fake.sharedBills.find((row) => row.id === bill.id)?.payerTransactionId,
       ).toBeNull();
     });
 
@@ -1361,7 +1361,7 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         billPayload({ payerCategoryId: 'cat-owner' }),
       );
       expect(created.statusCode).toBe(201);
-      const bill = created.json() as BillBody;
+      const bill = created.json<BillBody>();
       expect(bill.payerCategoryId).toBe('cat-owner');
 
       const memberList = await app!.inject({
@@ -1507,11 +1507,11 @@ describe('Templates, one-off bills, shares and SplitCalculator (HTTP contract)',
         url: `${URL}/households/${householdId}/templates`,
         headers: authHeaders(owner),
       });
-      expect(listA.payload).not.toContain((templateB.json() as TemplateBody).id);
+      expect(listA.payload).not.toContain(templateB.json<TemplateBody>().id);
 
       const crossBill = await app!.inject({
         method: 'GET',
-        url: `${URL}/households/${householdId}/bills/${(billB.json() as BillBody).id}`,
+        url: `${URL}/households/${householdId}/bills/${billB.json<BillBody>().id}`,
         headers: authHeaders(owner),
       });
       expect(crossBill.statusCode).toBe(404);

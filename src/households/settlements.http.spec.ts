@@ -6,12 +6,12 @@ import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthModule } from '../auth/auth.module';
+import { HouseholdsModule } from './households.module';
 import { createFastifyAdapter } from '../common/http/fastify-adapter';
 import { configureValidation } from '../common/validation/configure-validation';
+import { FakeHouseholdsPrisma } from '../../test/helpers/fake-households-prisma';
 import { PrismaService } from '../infrastructure/database/prisma/prisma.service';
 import { ResolveTransactionExchangeRateUseCase } from '../transactions/application/use-cases/resolve-transaction-exchange-rate.use-case';
-import { HouseholdsModule } from './households.module';
-import { FakeHouseholdsPrisma } from '../../test/helpers/fake-households-prisma';
 
 const JWT_SECRET = 't'.repeat(32);
 const LEON_JWT_SECRET = 'l'.repeat(32);
@@ -78,10 +78,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
   let householdId: string;
   let resolveRate: { execute: ReturnType<typeof vi.fn> };
 
-  async function postBill(
-    user: SeedUser,
-    payload: Record<string, unknown>,
-  ) {
+  async function postBill(user: SeedUser, payload: Record<string, unknown>) {
     return app!.inject({
       method: 'POST',
       url: `${URL}/households/${householdId}/bills`,
@@ -103,7 +100,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       ...overrides,
     });
     expect(res.statusCode).toBe(201);
-    return res.json() as BillBody;
+    return res.json<BillBody>();
   }
 
   function shareOf(bill: BillBody, userId: string) {
@@ -173,7 +170,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       headers: authHeaders(user),
     });
     expect(res.statusCode).toBe(200);
-    return res.json() as BillBody;
+    return res.json<BillBody>();
   }
 
   function snapshot(): string {
@@ -243,7 +240,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       payload: { name: 'Casa' },
     });
     expect(created.statusCode).toBe(201);
-    householdId = (created.json() as { id: string }).id;
+    householdId = created.json<{ id: string }>().id;
     fake.seedHouseholdMember({
       householdId,
       userId: member.id,
@@ -265,7 +262,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
 
       const res = await markPaid(member, bill.id, share.id, { amount: 30 });
       expect(res.statusCode).toBe(201);
-      const settlement = res.json() as SettlementBody;
+      const settlement = res.json<SettlementBody>();
       expect(settlement.status).toBe('PENDING');
       expect(settlement.debtorUserId).toBe(member.id);
       expect(settlement.creditorUserId).toBe(owner.id);
@@ -302,11 +299,11 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const marked = await markPaid(member, bill.id, share.id, {
         amount: 30,
       });
-      const settlement = marked.json() as SettlementBody;
+      const settlement = marked.json<SettlementBody>();
 
       const res = await confirm(owner, settlement.id);
       expect(res.statusCode).toBe(200);
-      const confirmed = res.json() as SettlementBody;
+      const confirmed = res.json<SettlementBody>();
       expect(confirmed.id).toBe(settlement.id);
       expect(confirmed.status).toBe('CONFIRMED');
       expect(confirmed.confirmedByUserId).toBe(owner.id);
@@ -323,7 +320,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const marked = await markPaid(member, bill.id, share.id, {
         amount: 30,
       });
-      const settlement = marked.json() as SettlementBody;
+      const settlement = marked.json<SettlementBody>();
       const snapshotBefore = snapshot();
 
       for (const caller of [member, outsider]) {
@@ -343,14 +340,14 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const marked = await markPaid(member, bill.id, share.id, {
         amount: 30,
       });
-      const settlement = marked.json() as SettlementBody;
+      const settlement = marked.json<SettlementBody>();
       const snapshotBefore = snapshot();
 
       const rejected = await reject(owner, settlement.id, {
         reason: 'No llegó la transferencia',
       });
       expect(rejected.statusCode).toBe(200);
-      const body = rejected.json() as SettlementBody;
+      const body = rejected.json<SettlementBody>();
       expect(body.status).toBe('REJECTED');
       expect(body.rejectionReason).toBe('No llegó la transferencia');
 
@@ -374,12 +371,12 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const share = shareOf(bill, member.id);
       const settlement = (
         await markPaid(member, bill.id, share.id, { amount: 20 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
 
       const rejected = await reject(owner, settlement.id);
       expect(rejected.statusCode).toBe(200);
-      expect((rejected.json() as SettlementBody).status).toBe('REJECTED');
-      expect((rejected.json() as SettlementBody).rejectionReason).toBeNull();
+      expect(rejected.json<SettlementBody>().status).toBe('REJECTED');
+      expect(rejected.json<SettlementBody>().rejectionReason).toBeNull();
     });
   });
 
@@ -406,10 +403,10 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const share = shareOf(bill, member.id);
       const first = (
         await markPaid(member, bill.id, share.id, { amount: 30 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
       const second = (
         await markPaid(member, bill.id, share.id, { amount: 30 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
 
       const confirmed = await confirm(owner, first.id);
       expect(confirmed.statusCode).toBe(200);
@@ -429,9 +426,9 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const billAfter = await getBill(bill.id);
       expect(billAfter.status).toBe('PARTIAL');
       expect(shareOf(billAfter, member.id).amountSettled).toBe(30);
-      expect(
-        fake.settlements.find((row) => row.id === second.id)?.status,
-      ).toBe('PENDING');
+      expect(fake.settlements.find((row) => row.id === second.id)?.status).toBe(
+        'PENDING',
+      );
     });
   });
 
@@ -443,10 +440,10 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
 
       const first = (
         await markPaid(member, bill.id, share.id, { amount: 30 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
       const second = (
         await markPaid(member, bill.id, share.id, { amount: 70 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
 
       expect((await confirm(owner, first.id)).statusCode).toBe(200);
       let next = await getBill(bill.id);
@@ -487,7 +484,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const share = shareOf(bill, member.id);
       const settlement = (
         await markPaid(member, bill.id, share.id, { amount: 50 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
 
       const res = await confirm(owner, settlement.id, {
         creditorAccountId: 'acc-owner',
@@ -495,14 +492,12 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
         debtorCategoryId: 'cat-member',
       });
       expect(res.statusCode).toBe(200);
-      expect((res.json() as SettlementBody).status).toBe('CONFIRMED');
+      expect(res.json<SettlementBody>().status).toBe('CONFIRMED');
 
       const ledger = fake.transactions;
       expect(ledger).toHaveLength(2);
 
-      const reimbursement = ledger.find(
-        (tx) => tx.type === 'REIMBURSEMENT',
-      );
+      const reimbursement = ledger.find((tx) => tx.type === 'REIMBURSEMENT');
       expect(reimbursement).toMatchObject({
         userId: owner.id,
         accountId: 'acc-owner',
@@ -538,7 +533,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const share = shareOf(bill, member.id);
       const settlement = (
         await markPaid(member, bill.id, share.id, { amount: 20 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
 
       const res = await confirm(owner, settlement.id);
       expect(res.statusCode).toBe(200);
@@ -556,7 +551,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const share = shareOf(bill, member.id);
       const settlement = (
         await markPaid(member, bill.id, share.id, { amount: 30 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
       const snapshotBefore = snapshot();
 
       const foreignCreditorAccount = await confirm(owner, settlement.id, {
@@ -611,7 +606,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
       const share = shareOf(bill, member.id);
       const settlement = (
         await markPaid(member, bill.id, share.id, { amount: 30 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
       const snapshotBefore = snapshot();
 
       const res = await confirm(owner, settlement.id, {
@@ -662,7 +657,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
         exchangeRate: 3.5,
       });
       expect(res.statusCode).toBe(201);
-      const settlement = res.json() as SettlementBody;
+      const settlement = res.json<SettlementBody>();
       expect(settlement.paidAmount).toBe(70);
       expect(settlement.paidCurrency).toBe('PEN');
       expect(settlement.exchangeRate).toBe(3.5);
@@ -680,7 +675,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
         paidCurrency: 'PEN',
       });
       expect(res.statusCode).toBe(201);
-      const settlement = res.json() as SettlementBody;
+      const settlement = res.json<SettlementBody>();
       expect(settlement.exchangeRate).toBe(3.55);
       expect(resolveRate.execute).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -726,7 +721,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
         amount: 50,
       });
       expect(res.statusCode).toBe(201);
-      const settlement = res.json() as SettlementBody;
+      const settlement = res.json<SettlementBody>();
       expect(settlement.status).toBe('CONFIRMED');
       expect(settlement.confirmedByUserId).toBe(owner.id);
       expect(settlement.markedByUserId).toBe(owner.id);
@@ -747,7 +742,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
 
       const pending = (
         await markPaid(member, bill.id, share.id, { amount: 20 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
       let balances = await app!.inject({
         method: 'GET',
         url: `${URL}/households/${householdId}/balances`,
@@ -770,13 +765,11 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
         url: `${URL}/households/${householdId}/balances`,
         headers: authHeaders(owner),
       });
-      expect((balances.json() as Array<{ theyOwe: number }>)[0].theyOwe).toBe(
-        50,
-      );
+      expect(balances.json<Array<{ theyOwe: number }>>()[0].theyOwe).toBe(50);
 
       const second = (
         await markPaid(member, bill.id, share.id, { amount: 20 })
-      ).json() as SettlementBody;
+      ).json<SettlementBody>();
       expect((await confirm(owner, second.id)).statusCode).toBe(200);
       balances = await app!.inject({
         method: 'GET',
@@ -842,7 +835,7 @@ describe('Settlements, REIMBURSEMENT ledger and balances (HTTP contract)', () =>
         payload: { name: 'Casa B' },
       });
       expect(createdB.statusCode).toBe(201);
-      const householdB = (createdB.json() as { id: string }).id;
+      const householdB = createdB.json<{ id: string }>().id;
       // D16: the same user belongs to both households.
       fake.seedHouseholdMember({
         householdId: householdB,

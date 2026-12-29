@@ -1,0 +1,694 @@
+/**
+ * In-memory Prisma double for the shared-expenses HTTP specs. It mirrors the
+ * subset of Prisma the households module reads and writes (including the
+ * schema defaults, the `(householdId, userId)` membership uniqueness and the
+ * household cascade) so the real controller/service/repository stack runs
+ * without PostgreSQL.
+ */
+
+export type FakeHouseholdRole = 'OWNER' | 'MEMBER';
+export type FakeMemberStatus = 'ACTIVE' | 'REMOVED';
+export type FakeInvitationStatus =
+  | 'PENDING'
+  | 'ACCEPTED'
+  | 'DECLINED'
+  | 'CANCELLED';
+export type FakeSplitMethod = 'EQUAL' | 'PERCENT' | 'FIXED' | 'SHARES';
+export type FakeBillStatus = 'OPEN' | 'PARTIAL' | 'SETTLED' | 'VOID';
+export type FakeSettlementStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
+
+export interface FakeUserRow {
+  id: string;
+  email: string;
+  password: string;
+  name: string | null;
+  role: string;
+  isActive: boolean;
+  tokenVersion: number;
+}
+
+export interface FakeHouseholdRow {
+  id: string;
+  name: string;
+  createdById: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeHouseholdMemberRow {
+  id: string;
+  householdId: string;
+  userId: string;
+  role: FakeHouseholdRole;
+  status: FakeMemberStatus;
+  joinedAt: Date;
+  removedAt: Date | null;
+}
+
+export interface FakeHouseholdInvitationRow {
+  id: string;
+  householdId: string;
+  invitedEmail: string;
+  invitedByUserId: string;
+  status: FakeInvitationStatus;
+  respondedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeSharedBillTemplateRow {
+  id: string;
+  householdId: string;
+}
+
+export interface FakeSharedBillRow {
+  id: string;
+  householdId: string;
+  templateId: string | null;
+  createdById: string;
+  payerUserId: string;
+  name: string;
+  amount: number;
+  currency: string;
+  splitMethod: FakeSplitMethod;
+  periodKey: string | null;
+  status: FakeBillStatus;
+  payerCategoryId: string | null;
+  payerTransactionId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeSharedBillShareRow {
+  id: string;
+  billId: string;
+  userId: string;
+  amount: number;
+  amountSettled: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeSettlementRow {
+  id: string;
+  billId: string;
+  shareId: string;
+  debtorUserId: string;
+  creditorUserId: string;
+  amount: number;
+  currency: string;
+  paidAmount: number | null;
+  paidCurrency: string | null;
+  exchangeRate: number | null;
+  status: FakeSettlementStatus;
+  markedByUserId: string;
+  confirmedByUserId: string | null;
+  rejectionReason: string | null;
+  markedAt: Date;
+  respondedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+type Where = Record<string, unknown>;
+type Args = {
+  where?: Where;
+  data?: Record<string, unknown>;
+  include?: Record<string, unknown>;
+  orderBy?: Record<string, string>;
+};
+
+function matchesScalar(value: unknown, expected: unknown): boolean {
+  if (expected === undefined) {
+    return true;
+  }
+  if (expected === null) {
+    return value === null || value === undefined;
+  }
+  if (typeof expected === 'object' && expected !== null) {
+    const filter = expected as Record<string, unknown>;
+    if (Array.isArray(filter.in)) {
+      return (filter.in as unknown[]).includes(value);
+    }
+    if ('not' in filter) {
+      return value !== filter.not;
+    }
+    if ('lt' in filter) {
+      return (
+        typeof value === 'number' &&
+        typeof filter.lt === 'number' &&
+        value < filter.lt
+      );
+    }
+    return true;
+  }
+  return value === expected;
+}
+
+function matchesWhere(row: Record<string, unknown>, where?: Where): boolean {
+  if (!where) {
+    return true;
+  }
+  return Object.entries(where).every(([key, expected]) =>
+    matchesScalar(row[key], expected),
+  );
+}
+
+function copy<T extends object>(row: T): T {
+  return { ...row };
+}
+
+export class FakeHouseholdsPrisma {
+  private sequence = 0;
+
+  users: FakeUserRow[] = [];
+  households: FakeHouseholdRow[] = [];
+  householdMembers: FakeHouseholdMemberRow[] = [];
+  householdInvitations: FakeHouseholdInvitationRow[] = [];
+  sharedBillTemplates: FakeSharedBillTemplateRow[] = [];
+  sharedBills: FakeSharedBillRow[] = [];
+  sharedBillShares: FakeSharedBillShareRow[] = [];
+  settlements: FakeSettlementRow[] = [];
+
+  private nextId(prefix: string): string {
+    this.sequence += 1;
+    return `${prefix}-${this.sequence}`;
+  }
+
+  seedUser(input: {
+    id: string;
+    email: string;
+    name?: string | null;
+    role?: string;
+    isActive?: boolean;
+    tokenVersion?: number;
+  }): FakeUserRow {
+    const user: FakeUserRow = {
+      id: input.id,
+      email: input.email,
+      password: 'hashed',
+      name: input.name ?? null,
+      role: input.role ?? 'USER',
+      isActive: input.isActive ?? true,
+      tokenVersion: input.tokenVersion ?? 0,
+    };
+    this.users.push(user);
+    return user;
+  }
+
+  seedHousehold(input: {
+    id?: string;
+    name: string;
+    createdById: string;
+  }): FakeHouseholdRow {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    const row: FakeHouseholdRow = {
+      id: input.id ?? this.nextId('household'),
+      name: input.name,
+      createdById: input.createdById,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.households.push(row);
+    return row;
+  }
+
+  seedHouseholdMember(input: {
+    id?: string;
+    householdId: string;
+    userId: string;
+    role?: FakeHouseholdRole;
+    status?: FakeMemberStatus;
+  }): FakeHouseholdMemberRow {
+    const row: FakeHouseholdMemberRow = {
+      id: input.id ?? this.nextId('member'),
+      householdId: input.householdId,
+      userId: input.userId,
+      role: input.role ?? 'MEMBER',
+      status: input.status ?? 'ACTIVE',
+      joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+      removedAt: input.status === 'REMOVED' ? new Date() : null,
+    };
+    this.householdMembers.push(row);
+    return row;
+  }
+
+  seedTemplate(householdId: string): FakeSharedBillTemplateRow {
+    const row: FakeSharedBillTemplateRow = {
+      id: this.nextId('template'),
+      householdId,
+    };
+    this.sharedBillTemplates.push(row);
+    return row;
+  }
+
+  seedBill(input: {
+    id?: string;
+    householdId: string;
+    createdById?: string;
+    payerUserId: string;
+    name?: string;
+    amount?: number;
+    currency?: string;
+    splitMethod?: FakeSplitMethod;
+    periodKey?: string | null;
+    status?: FakeBillStatus;
+    payerCategoryId?: string | null;
+    payerTransactionId?: string | null;
+  }): FakeSharedBillRow {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    const row: FakeSharedBillRow = {
+      id: input.id ?? this.nextId('bill'),
+      householdId: input.householdId,
+      templateId: null,
+      createdById: input.createdById ?? input.payerUserId,
+      payerUserId: input.payerUserId,
+      name: input.name ?? 'Shared bill',
+      amount: input.amount ?? 100,
+      currency: input.currency ?? 'USD',
+      splitMethod: input.splitMethod ?? 'EQUAL',
+      periodKey: input.periodKey ?? null,
+      status: input.status ?? 'OPEN',
+      payerCategoryId: input.payerCategoryId ?? null,
+      payerTransactionId: input.payerTransactionId ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.sharedBills.push(row);
+    return row;
+  }
+
+  seedShare(input: {
+    id?: string;
+    billId: string;
+    userId: string;
+    amount: number;
+    amountSettled?: number;
+  }): FakeSharedBillShareRow {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    const row: FakeSharedBillShareRow = {
+      id: input.id ?? this.nextId('share'),
+      billId: input.billId,
+      userId: input.userId,
+      amount: input.amount,
+      amountSettled: input.amountSettled ?? 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.sharedBillShares.push(row);
+    return row;
+  }
+
+  seedSettlement(input: {
+    id?: string;
+    billId: string;
+    shareId: string;
+    debtorUserId: string;
+    creditorUserId: string;
+    amount: number;
+    currency?: string;
+    status?: FakeSettlementStatus;
+  }): FakeSettlementRow {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    const row: FakeSettlementRow = {
+      id: input.id ?? this.nextId('settlement'),
+      billId: input.billId,
+      shareId: input.shareId,
+      debtorUserId: input.debtorUserId,
+      creditorUserId: input.creditorUserId,
+      amount: input.amount,
+      currency: input.currency ?? 'USD',
+      paidAmount: null,
+      paidCurrency: null,
+      exchangeRate: null,
+      status: input.status ?? 'PENDING',
+      markedByUserId: input.debtorUserId,
+      confirmedByUserId: null,
+      rejectionReason: null,
+      markedAt: now,
+      respondedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.settlements.push(row);
+    return row;
+  }
+
+  user = {
+    findUnique: async ({ where }: Args): Promise<FakeUserRow | null> => {
+      const found = this.users.find(
+        (user) =>
+          (where?.id !== undefined && user.id === where.id) ||
+          (where?.email !== undefined && user.email === where.email),
+      );
+      return found ? copy(found) : null;
+    },
+  };
+
+  household = {
+    create: async ({ data }: Args): Promise<FakeHouseholdRow> => {
+      const now = new Date();
+      const row: FakeHouseholdRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('household'),
+        name: String(data?.name),
+        createdById: String(data?.createdById),
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.households.push(row);
+      return copy(row);
+    },
+    findUnique: async ({ where }: Args): Promise<FakeHouseholdRow | null> => {
+      const found = this.households.find((row) => row.id === where?.id);
+      return found ? copy(found) : null;
+    },
+    update: async ({ where, data }: Args): Promise<FakeHouseholdRow> => {
+      const found = this.households.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`Household ${String(where?.id)} not found`);
+      }
+      if (data && typeof data.name === 'string') {
+        found.name = data.name;
+      }
+      found.updatedAt = new Date();
+      return copy(found);
+    },
+    delete: async ({ where }: Args): Promise<FakeHouseholdRow> => {
+      const found = this.households.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`Household ${String(where?.id)} not found`);
+      }
+      const id = found.id;
+      const billIds = this.sharedBills
+        .filter((bill) => bill.householdId === id)
+        .map((bill) => bill.id);
+      const shareIds = this.sharedBillShares
+        .filter((share) => billIds.includes(share.billId))
+        .map((share) => share.id);
+      this.settlements = this.settlements.filter(
+        (settlement) =>
+          !billIds.includes(settlement.billId) &&
+          !shareIds.includes(settlement.shareId),
+      );
+      this.sharedBillShares = this.sharedBillShares.filter(
+        (share) => !billIds.includes(share.billId),
+      );
+      this.sharedBills = this.sharedBills.filter(
+        (bill) => bill.householdId !== id,
+      );
+      this.sharedBillTemplates = this.sharedBillTemplates.filter(
+        (template) => template.householdId !== id,
+      );
+      this.householdInvitations = this.householdInvitations.filter(
+        (invitation) => invitation.householdId !== id,
+      );
+      this.householdMembers = this.householdMembers.filter(
+        (member) => member.householdId !== id,
+      );
+      this.households = this.households.filter((row) => row.id !== id);
+      return copy(found);
+    },
+  };
+
+  householdMember = {
+    findFirst: async ({ where }: Args): Promise<FakeHouseholdMemberRow | null> => {
+      const found = this.householdMembers.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
+    },
+    findMany: async ({
+      where,
+      include,
+      orderBy,
+    }: Args): Promise<Array<Record<string, unknown>>> => {
+      let rows = this.householdMembers.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      if (orderBy?.joinedAt) {
+        const sign = orderBy.joinedAt === 'desc' ? -1 : 1;
+        rows = [...rows].sort(
+          (left, right) =>
+            (left.joinedAt.getTime() - right.joinedAt.getTime()) * sign,
+        );
+      }
+      return rows.map((row) => {
+        const enriched: Record<string, unknown> = copy(
+          row as unknown as Record<string, unknown>,
+        );
+        if (include && 'household' in include) {
+          const household = this.households.find(
+            (candidate) => candidate.id === row.householdId,
+          );
+          enriched.household = household ? copy(household) : null;
+        }
+        if (include && 'user' in include) {
+          const user = this.users.find(
+            (candidate) => candidate.id === row.userId,
+          );
+          enriched.user = user
+            ? { id: user.id, name: user.name, email: user.email }
+            : null;
+        }
+        return enriched;
+      });
+    },
+    count: async ({ where }: Args): Promise<number> => {
+      return this.householdMembers.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      ).length;
+    },
+    create: async ({ data }: Args): Promise<FakeHouseholdMemberRow> => {
+      const existing = this.householdMembers.find(
+        (row) =>
+          row.householdId === data?.householdId &&
+          row.userId === data?.userId,
+      );
+      if (existing) {
+        throw new Error('Unique constraint failed on householdId, userId');
+      }
+      const row: FakeHouseholdMemberRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('member'),
+        householdId: String(data?.householdId),
+        userId: String(data?.userId),
+        role: (data?.role as FakeHouseholdRole | undefined) ?? 'MEMBER',
+        status: (data?.status as FakeMemberStatus | undefined) ?? 'ACTIVE',
+        joinedAt: new Date(),
+        removedAt: (data?.removedAt as Date | null | undefined) ?? null,
+      };
+      this.householdMembers.push(row);
+      return copy(row);
+    },
+    update: async ({ where, data }: Args): Promise<FakeHouseholdMemberRow> => {
+      const found = this.householdMembers.find((row) => row.id === where?.id);
+      if (!found) {
+        throw new Error(`HouseholdMember ${String(where?.id)} not found`);
+      }
+      if (data) {
+        if (typeof data.status === 'string') {
+          found.status = data.status as FakeMemberStatus;
+        }
+        if ('removedAt' in data) {
+          found.removedAt = (data.removedAt as Date | null) ?? null;
+        }
+        if (typeof data.role === 'string') {
+          found.role = data.role as FakeHouseholdRole;
+        }
+      }
+      return copy(found);
+    },
+    updateMany: async ({
+      where,
+      data,
+    }: Args): Promise<{ count: number }> => {
+      const rows = this.householdMembers.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      for (const row of rows) {
+        if (data) {
+          if (typeof data.status === 'string') {
+            row.status = data.status as FakeMemberStatus;
+          }
+          if ('removedAt' in data) {
+            row.removedAt = (data.removedAt as Date | null) ?? null;
+          }
+        }
+      }
+      return { count: rows.length };
+    },
+    upsert: async ({ where, update, create }: {
+      where: {
+        householdId_userId?: { householdId: string; userId: string };
+      };
+      update?: Record<string, unknown>;
+      create?: Record<string, unknown>;
+    }): Promise<FakeHouseholdMemberRow> => {
+      const key = where.householdId_userId;
+      const existing = this.householdMembers.find(
+        (row) =>
+          row.householdId === key?.householdId && row.userId === key?.userId,
+      );
+      if (existing) {
+        if (update) {
+          if (typeof update.status === 'string') {
+            existing.status = update.status as FakeMemberStatus;
+          }
+          if ('removedAt' in update) {
+            existing.removedAt = (update.removedAt as Date | null) ?? null;
+          }
+          if (typeof update.role === 'string') {
+            existing.role = update.role as FakeHouseholdRole;
+          }
+        }
+        return copy(existing);
+      }
+      const now = new Date();
+      const row: FakeHouseholdMemberRow = {
+        id: this.nextId('member'),
+        householdId: String(create?.householdId),
+        userId: String(create?.userId),
+        role: (create?.role as FakeHouseholdRole | undefined) ?? 'MEMBER',
+        status: (create?.status as FakeMemberStatus | undefined) ?? 'ACTIVE',
+        joinedAt: now,
+        removedAt: (create?.removedAt as Date | null | undefined) ?? null,
+      };
+      this.householdMembers.push(row);
+      return copy(row);
+    },
+  };
+
+  householdInvitation = {
+    create: async ({ data }: Args): Promise<FakeHouseholdInvitationRow> => {
+      const now = new Date();
+      const row: FakeHouseholdInvitationRow = {
+        id: typeof data?.id === 'string' ? data.id : this.nextId('invite'),
+        householdId: String(data?.householdId),
+        invitedEmail: String(data?.invitedEmail),
+        invitedByUserId: String(data?.invitedByUserId),
+        status:
+          (data?.status as FakeInvitationStatus | undefined) ?? 'PENDING',
+        respondedAt: (data?.respondedAt as Date | null | undefined) ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.householdInvitations.push(row);
+      return copy(row);
+    },
+    findFirst: async ({ where }: Args): Promise<FakeHouseholdInvitationRow | null> => {
+      const found = this.householdInvitations.find((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return found ? copy(found) : null;
+    },
+    findUnique: async ({ where }: Args): Promise<FakeHouseholdInvitationRow | null> => {
+      const found = this.householdInvitations.find(
+        (row) => row.id === where?.id,
+      );
+      return found ? copy(found) : null;
+    },
+    findMany: async ({
+      where,
+      include,
+    }: Args): Promise<Array<Record<string, unknown>>> => {
+      const rows = this.householdInvitations.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      return rows.map((row) => {
+        const enriched: Record<string, unknown> = copy(
+          row as unknown as Record<string, unknown>,
+        );
+        if (include && 'household' in include) {
+          const household = this.households.find(
+            (candidate) => candidate.id === row.householdId,
+          );
+          enriched.household = household ? { name: household.name } : null;
+        }
+        if (include && 'invitedBy' in include) {
+          const inviter = this.users.find(
+            (candidate) => candidate.id === row.invitedByUserId,
+          );
+          enriched.invitedBy = inviter
+            ? { name: inviter.name, email: inviter.email }
+            : null;
+        }
+        return enriched;
+      });
+    },
+    updateMany: async ({
+      where,
+      data,
+    }: Args): Promise<{ count: number }> => {
+      const rows = this.householdInvitations.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      for (const row of rows) {
+        if (data) {
+          if (typeof data.status === 'string') {
+            row.status = data.status as FakeInvitationStatus;
+          }
+          if ('respondedAt' in data) {
+            row.respondedAt = (data.respondedAt as Date | null) ?? null;
+          }
+        }
+        row.updatedAt = new Date();
+      }
+      return { count: rows.length };
+    },
+  };
+
+  sharedBillTemplate = {
+    count: async ({ where }: Args): Promise<number> => {
+      return this.sharedBillTemplates.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      ).length;
+    },
+  };
+
+  sharedBill = {
+    count: async ({ where }: Args): Promise<number> => {
+      return this.sharedBills.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      ).length;
+    },
+    findMany: async ({
+      where,
+      orderBy,
+    }: Args): Promise<FakeSharedBillRow[]> => {
+      let rows = this.sharedBills.filter((row) =>
+        matchesWhere(row as unknown as Record<string, unknown>, where),
+      );
+      if (orderBy?.createdAt) {
+        const sign = orderBy.createdAt === 'desc' ? -1 : 1;
+        rows = [...rows].sort(
+          (left, right) =>
+            (left.createdAt.getTime() - right.createdAt.getTime()) * sign,
+        );
+      }
+      return rows.map(copy);
+    },
+  };
+
+  sharedBillShare = {
+    findMany: async ({ where }: Args): Promise<FakeSharedBillShareRow[]> => {
+      return this.sharedBillShares
+        .filter((row) =>
+          matchesWhere(row as unknown as Record<string, unknown>, where),
+        )
+        .map(copy);
+    },
+  };
+
+  settlement = {
+    findMany: async ({ where }: Args): Promise<FakeSettlementRow[]> => {
+      return this.settlements
+        .filter((row) =>
+          matchesWhere(row as unknown as Record<string, unknown>, where),
+        )
+        .map(copy);
+    },
+  };
+
+  $transaction = async <T>(
+    callback: (client: FakeHouseholdsPrisma) => Promise<T>,
+  ): Promise<T> => callback(this);
+}

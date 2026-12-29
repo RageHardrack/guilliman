@@ -24,6 +24,7 @@ enum TransactionType {
   INCOME
   EXPENSE
   TRANSFER
+  REIMBURSEMENT
 }
 
 enum RecurrenceFrequency {
@@ -93,6 +94,43 @@ enum Role {
   USER
 }
 
+enum HouseholdRole {
+  OWNER
+  MEMBER
+}
+
+enum MemberStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum SplitMethod {
+  EQUAL
+  PERCENT
+  FIXED
+  SHARES
+}
+
+enum SharedBillStatus {
+  OPEN
+  PARTIAL
+  SETTLED
+  VOID
+}
+
+enum SettlementStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
 model User {
   id                   String                @id @default(uuid())
   email                String                @unique
@@ -120,6 +158,19 @@ model User {
   transactionTemplates TransactionTemplate[]
   initialTaxCredits    InitialTaxCredit[]
   mcpTokens            McpToken[]
+  createdHouseholds    Household[]           @relation("HouseholdCreator")
+  householdMembers     HouseholdMember[]
+  sentInvitations      HouseholdInvitation[] @relation("InvitationSender")
+  createdTemplates     SharedBillTemplate[]  @relation("TemplateCreator")
+  payerTemplates       SharedBillTemplate[]  @relation("TemplatePayer")
+  templateParticipants TemplateParticipant[]
+  createdBills         SharedBill[]          @relation("BillCreator")
+  payerBills           SharedBill[]          @relation("BillPayer")
+  billShares           SharedBillShare[]
+  settlementsDebtor    Settlement[]          @relation("SettlementDebtor")
+  settlementsCreditor  Settlement[]          @relation("SettlementCreditor")
+  settlementsMarked    Settlement[]          @relation("SettlementMarker")
+  settlementsConfirmed Settlement[]          @relation("SettlementConfirmer")
 
   @@index([taxPaymentCategoryId])
   @@map("users")
@@ -188,6 +239,8 @@ model Category {
   subscriptions           Subscription[]
   recurringIncomes        RecurringIncome[]
   transactionTemplates    TransactionTemplate[]
+  payerSharedBills        SharedBill[]
+  participantTemplates    TemplateParticipant[]
 
   @@map("categories")
 }
@@ -284,8 +337,12 @@ model Transaction {
   destinationAccount Account?         @relation("DestinationAccount", fields: [destinationAccountId], references: [id], onDelete: SetNull)
   category           Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   recurringIncome    RecurringIncome? @relation(fields: [recurringIncomeId], references: [id], onDelete: SetNull)
+  settlementId       String?
+  settlement         Settlement?      @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+  sharedBillsPaid    SharedBill[]     @relation("BillPayerTransaction")
 
   @@index([recurringIncomeId])
+  @@index([settlementId])
   @@map("transactions")
 }
 
@@ -396,6 +453,192 @@ model ExchangeRate {
   createdAt DateTime @default(now())
 
   @@map("exchange_rates")
+}
+
+// ==========================================
+// Tique shared expenses (Gastos compartidos)
+// ==========================================
+
+model Household {
+  id          String   @id @default(uuid())
+  name        String
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy   User                  @relation("HouseholdCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members     HouseholdMember[]
+  invitations HouseholdInvitation[]
+  templates   SharedBillTemplate[]
+  bills       SharedBill[]
+
+  @@index([createdById])
+  @@map("households")
+}
+
+model HouseholdMember {
+  id          String        @id @default(uuid())
+  householdId String
+  userId      String
+  role        HouseholdRole @default(MEMBER)
+  status      MemberStatus  @default(ACTIVE)
+  joinedAt    DateTime      @default(now())
+  removedAt   DateTime?
+
+  household   Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, userId])
+  @@index([userId, status])
+  @@map("household_members")
+}
+
+model HouseholdInvitation {
+  id              String           @id @default(uuid())
+  householdId     String
+  invitedEmail    String
+  invitedByUserId String
+  status          InvitationStatus @default(PENDING)
+  respondedAt     DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  household       Household        @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  invitedBy       User             @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([householdId, invitedEmail, status])
+  @@index([invitedEmail, status])
+  @@map("household_invitations")
+}
+
+model SharedBillTemplate {
+  id                 String              @id @default(uuid())
+  householdId        String
+  createdById        String
+  name               String
+  estimatedAmount    Float
+  currency           String              @default("USD")
+  frequency          RecurrenceFrequency @default(MONTHLY)
+  customIntervalDays Int?
+  nextDueDate        DateTime
+  isActive           Boolean             @default(true)
+  splitMethod        SplitMethod         @default(EQUAL)
+  payerUserId        String
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  household          Household             @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdBy          User                  @relation("TemplateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  payer              User                  @relation("TemplatePayer", fields: [payerUserId], references: [id], onDelete: Restrict)
+  participants       TemplateParticipant[]
+  bills              SharedBill[]
+
+  @@index([householdId, isActive])
+  @@map("shared_bill_templates")
+}
+
+model TemplateParticipant {
+  id          String   @id @default(uuid())
+  templateId  String
+  userId      String
+  splitValue  Float?
+  categoryId  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  template    SharedBillTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  category    Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@unique([templateId, userId])
+  @@index([userId])
+  @@map("template_participants")
+}
+
+model SharedBill {
+  id                 String           @id @default(uuid())
+  householdId        String
+  templateId         String?
+  createdById        String
+  payerUserId        String
+  name               String
+  amount             Float
+  currency           String           @default("USD")
+  splitMethod        SplitMethod      @default(EQUAL)
+  periodKey          String?
+  status             SharedBillStatus @default(OPEN)
+  payerCategoryId    String?
+  payerTransactionId String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  household          Household            @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  template           SharedBillTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  createdBy          User                 @relation("BillCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  payer              User                 @relation("BillPayer", fields: [payerUserId], references: [id], onDelete: Restrict)
+  payerCategory      Category?            @relation(fields: [payerCategoryId], references: [id], onDelete: SetNull)
+  payerTransaction   Transaction?         @relation("BillPayerTransaction", fields: [payerTransactionId], references: [id], onDelete: SetNull)
+  shares             SharedBillShare[]
+  settlements        Settlement[]
+
+  @@unique([templateId, periodKey])
+  @@index([householdId, status])
+  @@index([payerCategoryId])
+  @@index([payerTransactionId])
+  @@map("shared_bills")
+}
+
+model SharedBillShare {
+  id            String   @id @default(uuid())
+  billId        String
+  userId        String
+  amount        Float
+  amountSettled Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  bill          SharedBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  user          User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  settlements   Settlement[]
+
+  @@unique([billId, userId])
+  @@index([userId])
+  @@map("shared_bill_shares")
+}
+
+model Settlement {
+  id                String           @id @default(uuid())
+  billId            String
+  shareId           String
+  debtorUserId      String
+  creditorUserId    String
+  amount            Float
+  currency          String
+  paidAmount        Float?
+  paidCurrency      String?
+  exchangeRate      Float?
+  status            SettlementStatus @default(PENDING)
+  markedByUserId    String
+  confirmedByUserId String?
+  rejectionReason   String?
+  markedAt          DateTime         @default(now())
+  respondedAt       DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  bill              SharedBill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  share             SharedBillShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  debtor            User            @relation("SettlementDebtor", fields: [debtorUserId], references: [id], onDelete: Restrict)
+  creditor          User            @relation("SettlementCreditor", fields: [creditorUserId], references: [id], onDelete: Restrict)
+  markedBy          User            @relation("SettlementMarker", fields: [markedByUserId], references: [id], onDelete: Restrict)
+  confirmedBy       User?           @relation("SettlementConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  transactions      Transaction[]
+
+  @@index([shareId, status])
+  @@index([debtorUserId, status])
+  @@index([creditorUserId, status])
+  @@index([billId])
+  @@map("settlements")
 }
 
 // ==========================================

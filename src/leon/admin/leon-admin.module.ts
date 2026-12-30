@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 
-import { LeonAdminUsersController } from './leon-admin-users.controller';
-import { LeonAdminUsersService } from './leon-admin-users.service';
 import { LeonAuthModule } from '../auth/leon-auth.module';
+import { LeonAdminUsersService } from './leon-admin-users.service';
+import { LeonAdminUsersController } from './leon-admin-users.controller';
 
 @Module({
   imports: [LeonAuthModule],

@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+
 import { BlogController } from './blog.controller';
 import { BlogService } from '../application/blog.service';
 
@@ -42,7 +43,10 @@ describe('BlogController', () => {
 
   describe('findBySlug', () => {
     it('should call blogService.findBySlug with slug', async () => {
-      mockBlogService.findBySlug.mockResolvedValue({ id: '1', Slug: 'my-slug' });
+      mockBlogService.findBySlug.mockResolvedValue({
+        id: '1',
+        Slug: 'my-slug',
+      });
 
       const result = await controller.findBySlug('my-slug');
 

@@ -1,6 +1,8 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Injectable, Inject, Logger } from '@nestjs/common';
+
 import { Client } from '@notionhq/client';
+
 import { NOTION_CLIENT } from './notion.constants';
 
 export interface NotionLanguage {
@@ -23,7 +25,8 @@ export class LanguagesService {
     @Inject(NOTION_CLIENT) private readonly notion: Client,
     private readonly configService: ConfigService,
   ) {
-    this.databaseId = this.configService.get<string>('NOTION_LANGUAGES_ID') || '';
+    this.databaseId =
+      this.configService.get<string>('NOTION_LANGUAGES_ID') || '';
   }
 
   async getLanguages(): Promise<NotionLanguage[]> {
@@ -42,27 +45,34 @@ export class LanguagesService {
         database_id: this.databaseId,
       });
 
-      const languages: NotionLanguage[] = (response.results as any[]).map((page) => {
-        const props = page.properties;
-        const name = props.Name?.title?.[0]?.plain_text || '';
-        const code = props.Code?.rich_text?.[0]?.plain_text || props.Code?.select?.name || '';
-        const flag = props.Flag?.rich_text?.[0]?.plain_text || '';
-        const isDefault = props.Default?.checkbox || false;
+      const languages: NotionLanguage[] = (response.results as any[]).map(
+        (page) => {
+          const props = page.properties;
+          const name = props.Name?.title?.[0]?.plain_text || '';
+          const code =
+            props.Code?.rich_text?.[0]?.plain_text ||
+            props.Code?.select?.name ||
+            '';
+          const flag = props.Flag?.rich_text?.[0]?.plain_text || '';
+          const isDefault = props.Default?.checkbox || false;
 
-        return {
-          id: page.id,
-          name,
-          code,
-          flag,
-          isDefault,
-        };
-      });
+          return {
+            id: page.id,
+            name,
+            code,
+            flag,
+            isDefault,
+          };
+        },
+      );
 
       this.cache = languages;
       this.cacheTimestamp = now;
       return languages;
     } catch (error: any) {
-      this.logger.error(`Failed to fetch languages from Notion: ${error.message}`);
+      this.logger.error(
+        `Failed to fetch languages from Notion: ${error.message}`,
+      );
       return this.cache || [];
     }
   }

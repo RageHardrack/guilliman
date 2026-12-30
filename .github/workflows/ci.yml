@@ -39,10 +39,10 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
-      - name: Setup Bun (v1.4)
+      - name: Setup Bun (v1.5)
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
+          bun-version: 1.5.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -52,6 +52,9 @@ jobs:
 
       - name: Generate Prisma Client
         run: bun x prisma generate
+
+      - name: Type check
+        run: bun run typecheck
 
       - name: Check migrations for destructive SQL
         run: bun run scripts/check-migration-sql.ts
@@ -67,8 +70,11 @@ jobs:
           SHADOW_DATABASE_URL: postgresql://guilliman_ci:guilliman_ci@localhost:5432/guilliman_shadow # ggignore
         run: bun x prisma migrate diff --from-migrations ./prisma/migrations --to-schema ./prisma/schema.prisma --exit-code
 
+      - name: Format check
+        run: bun run format:check
+
       - name: Lint code
-        run: bun run lint
+        run: bun run lint:check
 
       - name: Run unit tests with coverage thresholds
         run: bun run test:cov

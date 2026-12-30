@@ -165,27 +165,15 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
     const fake = emptyFake();
     const { controller } = buildService(fake);
 
-    const current = (await controller.getProjection(
-      user,
-      'user-1',
-      '2026',
-    )) as TaxProjectionResult;
+    const current = await controller.getProjection(user, 'user-1', '2026');
     expect(current.yearEndForecast).toMatchObject({
       asOf: '2026-11-15',
       fromDate: '2026-11-16',
       toDate: '2026-12-31',
     });
 
-    const past = (await controller.getProjection(
-      user,
-      'user-1',
-      '2025',
-    )) as TaxProjectionResult;
-    const future = (await controller.getProjection(
-      user,
-      'user-1',
-      '2027',
-    )) as TaxProjectionResult;
+    const past = await controller.getProjection(user, 'user-1', '2025');
+    const future = await controller.getProjection(user, 'user-1', '2027');
     expect(past.yearEndForecast).toBeNull();
     expect(future.yearEndForecast).toBeNull();
   });
@@ -222,16 +210,16 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
     });
     const after = buildService(withRecurring);
 
-    const projectionBefore = (await before.controller.getProjection(
+    const projectionBefore = await before.controller.getProjection(
       user,
       'user-1',
       '2026',
-    )) as TaxProjectionResult;
-    const projectionAfter = (await after.controller.getProjection(
+    );
+    const projectionAfter = await after.controller.getProjection(
       user,
       'user-1',
       '2026',
-    )) as TaxProjectionResult;
+    );
 
     expect(summarizeProjection(projectionAfter)).toEqual(
       summarizeProjection(projectionBefore),
@@ -280,11 +268,7 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
     });
     const { controller } = buildService(fake);
 
-    const projection = (await controller.getProjection(
-      user,
-      'user-1',
-      '2026',
-    )) as TaxProjectionResult;
+    const projection = await controller.getProjection(user, 'user-1', '2026');
     const forecast = projection.yearEndForecast;
 
     expect(forecast).toMatchObject({
@@ -302,11 +286,11 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
     const atThreshold = emptyFake();
     seedRecurringIncome(atThreshold, { amount: 1500 });
     const thresholdForecast = (
-      (await buildService(atThreshold).controller.getProjection(
+      await buildService(atThreshold).controller.getProjection(
         user,
         'user-1',
         '2026',
-      )) as TaxProjectionResult
+      )
     ).yearEndForecast;
     expect(thresholdForecast?.expectedFourthCategory).toBe(3000);
     expect(thresholdForecast?.expectedFourthCategoryWithholdings).toBe(0);
@@ -314,11 +298,11 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
     const aboveThreshold = emptyFake();
     seedRecurringIncome(aboveThreshold, { amount: 1501 });
     const aboveForecast = (
-      (await buildService(aboveThreshold).controller.getProjection(
+      await buildService(aboveThreshold).controller.getProjection(
         user,
         'user-1',
         '2026',
-      )) as TaxProjectionResult
+      )
     ).yearEndForecast;
     expect(aboveForecast?.expectedFourthCategory).toBe(3002);
     expect(aboveForecast?.expectedFourthCategoryWithholdings).toBe(240.16);
@@ -329,11 +313,7 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
       taxCategory: 'FIFTH_CATEGORY_INCOME',
     });
     const fifthForecast = (
-      (await buildService(fifth).controller.getProjection(
-        user,
-        'user-1',
-        '2026',
-      )) as TaxProjectionResult
+      await buildService(fifth).controller.getProjection(user, 'user-1', '2026')
     ).yearEndForecast;
     expect(fifthForecast?.expectedFifthCategory).toBe(4000);
     expect(fifthForecast?.expectedFourthCategory).toBe(0);
@@ -357,11 +337,7 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
       taxCategory: 'FOURTH_CATEGORY_INCOME',
     });
     const forecast = (
-      (await buildService(fake).controller.getProjection(
-        user,
-        'user-1',
-        '2026',
-      )) as TaxProjectionResult
+      await buildService(fake).controller.getProjection(user, 'user-1', '2026')
     ).yearEndForecast;
 
     expect(forecast?.expectedFourthCategory).toBe(0);
@@ -378,11 +354,7 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
       nextDueDate: new Date('2026-11-20T15:00:00.000Z'),
     });
     const forecast = (
-      (await buildService(fake).controller.getProjection(
-        user,
-        'user-1',
-        '2026',
-      )) as TaxProjectionResult
+      await buildService(fake).controller.getProjection(user, 'user-1', '2026')
     ).yearEndForecast;
 
     expect(forecast?.expectedFourthCategory).toBe(7500);
@@ -408,11 +380,11 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
       nextDueDate: new Date('2026-12-31T15:00:00.000Z'),
       taxCategory: 'FOURTH_CATEGORY_INCOME',
     });
-    const projection = (await buildService(fake).controller.getProjection(
+    const projection = await buildService(fake).controller.getProjection(
       user,
       'user-1',
       '2026',
-    )) as TaxProjectionResult;
+    );
     const forecast = projection.yearEndForecast;
 
     expect(forecast?.asOf).toBe('2026-12-31');
@@ -442,11 +414,11 @@ describe('TaxController — year-end forecast (S3, D4, D10, D11)', () => {
       taxWithholdingAmount: 500,
     });
     seedRecurringIncome(fake, { amount: 2000 });
-    const projection = (await buildService(fake).controller.getProjection(
+    const projection = await buildService(fake).controller.getProjection(
       user,
       'user-1',
       '2026',
-    )) as TaxProjectionResult;
+    );
     const forecast = projection.yearEndForecast;
 
     expect(forecast?.projected.fourthCategoryWithholdings).toBe(

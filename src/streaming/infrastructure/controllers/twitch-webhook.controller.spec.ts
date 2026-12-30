@@ -9,8 +9,8 @@ import { TwitchEventSubSignatureGuard } from '../guards/twitch-eventsub-signatur
 import { IngestStreamEventUseCase } from '../../application/use-cases/ingest-stream-event.use-case';
 
 interface WebhookRequestDouble {
-  headers?: Record<string, string>;
-  rawBody?: string;
+  headers?: Record<string, string | string[]>;
+  rawBody?: string | Buffer;
   body?: unknown;
   streamWebhook?: unknown;
 }

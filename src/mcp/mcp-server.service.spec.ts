@@ -20,9 +20,12 @@ const ENV_ADMIN: User = {
   password: 'hash',
   role: Role.ADMIN,
   isActive: true,
+  tokenVersion: 0,
   taxProfileEnabled: true,
   taxCountry: 'PE',
   taxRuc: '10705438233',
+  taxPaymentCategoryId: null,
+  timezone: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };

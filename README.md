@@ -15,7 +15,8 @@
 - **MCP Protocol**: [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) + [Zod](https://zod.dev/)
 - **ORM / Database**: [Prisma 7](https://www.prisma.io/) + [PostgreSQL 17](https://www.postgresql.org/) (`@prisma/adapter-pg`)
 - **Architecture**: Hexagonal / Clean (`domain`, `application`, `infrastructure`)
-- **Package Manager**: [Bun](https://bun.sh/)
+- **Package Manager**: [Bun](https://bun.sh/) 1.5.0
+- **Type check / format / lint**: Bun 1.5 built-ins — `bun check` (TypeScript 7 semantics), `bun fmt` (reads `.prettierrc`) and `bun lint` (native linter)
 - **Port Management**: [Portless](https://portless.org/) (`PORTLESS_PORT=1355 PORTLESS_HTTPS=0 portless run ...`)
 - **Testing**: [Vitest](https://vitest.dev/)
 - **API Documentation**: [OpenAPI / Swagger](https://swagger.io/) (`@nestjs/swagger` + `@fastify/swagger`)
@@ -679,7 +680,7 @@ bun run mcp:start
 
 ---
 
-## 🧪 Tests and Build
+## 🧪 Tests, Quality and Build
 
 ```bash
 # Run the unit test suite (Vitest)
@@ -689,6 +690,20 @@ bun run test src/tax/
 # Compile for production
 bun run build
 ```
+
+### Quality scripts (Bun 1.5 built-ins)
+
+| Script | What it runs | Fixes files in place? |
+| --- | --- | --- |
+| `typecheck` | `bun check` over `tsconfig.json` (code, specs, `test/` and scripts) | No |
+| `format` | `bun fmt` over `src/**/*.ts` and `test/**/*.ts` | Yes |
+| `format:check` | `bun fmt --check` over the same scope | No |
+| `lint` | `bun lint --no-script` over `{src,apps,libs,test}/**/*.ts` | Yes (`--fix`) |
+| `lint:check` | `bun lint --no-script` over the same scope | No |
+
+CI runs the type check (`bun run typecheck`), the format check (`bun run format:check`) and the lint check (`bun run lint:check`), so it fixes nothing in place: an unformatted file or a lint error fails the job.
+
+Both `lint` scripts pass `--no-script` because Bun 1.5 makes `bun lint` delegate to the package's own `lint` script when one exists (which turned `lint:check` into a `--fix` run), and the flag runs the built-in linter directly. `eslint` and `typescript-eslint` stay installed because `eslint.config.mjs` loads them, and `prettier` with `@trivago/prettier-plugin-sort-imports` stays installed for the editor's Prettier extension.
 
 ---
 

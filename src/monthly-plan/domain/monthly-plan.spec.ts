@@ -11,7 +11,9 @@ import {
   type MonthlyPlanParams,
   type MonthlyPlanRecurringIncome,
   type MonthlyPlanReport,
+  type MonthlyPlanSharedBill,
   type MonthlyPlanSubscription,
+  type MonthlyPlanSharedTemplate,
   type MonthlyPlanTransaction,
 } from './monthly-plan';
 
@@ -1371,9 +1373,17 @@ describe('monthly plan — REIMBURSEMENT netting never touches income (AC30, D2)
   });
 });
 
-
 describe('monthly plan — shared template parity (D13, AC45–AC49)', () => {
-  const sharedTemplate = (overrides: Record<string, unknown> = {}) => ({
+  /** A shared bill fixture: the row also carries the fields Tique's API serves. */
+  type SharedBillFixture = MonthlyPlanSharedBill & {
+    name: string;
+    payerUserId: string;
+    splitMethod: string;
+  };
+
+  const sharedTemplate = (
+    overrides: Partial<MonthlyPlanSharedTemplate> = {},
+  ): MonthlyPlanSharedTemplate => ({
     id: 't-rent',
     name: 'Alquiler',
     estimatedAmount: 900,
@@ -1392,7 +1402,9 @@ describe('monthly plan — shared template parity (D13, AC45–AC49)', () => {
     ...overrides,
   });
 
-  const sharedBill = (overrides: Record<string, unknown> = {}) => ({
+  const sharedBill = (
+    overrides: Partial<SharedBillFixture> = {},
+  ): SharedBillFixture => ({
     id: 'b-rent',
     templateId: 't-rent',
     payerUserId: 'u1',

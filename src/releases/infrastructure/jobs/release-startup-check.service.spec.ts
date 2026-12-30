@@ -4,9 +4,9 @@ import { ConfigService } from '@nestjs/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ReleaseStartupCheckService } from './release-startup-check.service';
-import { AnnounceReleaseUseCase } from '../../application/use-cases/announce-release.use-case';
-import { GitHubReleasesClient } from '../../application/ports/github-releases.client.port';
 import type { GitHubLatestRelease } from '../../domain/github-latest-release';
+import { GitHubReleasesClient } from '../../application/ports/github-releases.client.port';
+import { AnnounceReleaseUseCase } from '../../application/use-cases/announce-release.use-case';
 import {
   InMemoryAnnouncedReleaseStore,
   StubReleaseNotifier,
@@ -18,8 +18,7 @@ const SELF_REPOSITORY = 'RageHardrack/guilliman';
 class FakeGitHubReleasesClient extends GitHubReleasesClient {
   constructor(
     private readonly result:
-      | GitHubLatestRelease
-      | (() => Promise<GitHubLatestRelease>),
+      GitHubLatestRelease | (() => Promise<GitHubLatestRelease>),
   ) {
     super();
   }
@@ -60,12 +59,14 @@ interface Harness {
   notifier: StubReleaseNotifier;
 }
 
-function buildService(options: {
-  release?: GitHubLatestRelease | (() => Promise<GitHubLatestRelease>);
-  env?: Record<string, string | undefined>;
-  store?: InMemoryAnnouncedReleaseStore;
-  notifier?: StubReleaseNotifier;
-} = {}): Harness {
+function buildService(
+  options: {
+    release?: GitHubLatestRelease | (() => Promise<GitHubLatestRelease>);
+    env?: Record<string, string | undefined>;
+    store?: InMemoryAnnouncedReleaseStore;
+    notifier?: StubReleaseNotifier;
+  } = {},
+): Harness {
   const env: Record<string, string | undefined> = {
     DISCORD_CHANGELOG_CHANNEL_ID: 'chan-changelog',
     DISCORD_NOTIFICATIONS_CHANNEL_ID: 'chan-notifications',
@@ -74,9 +75,7 @@ function buildService(options: {
   const config = {
     get: vi.fn((key: string) => env[key]),
   } as unknown as ConfigService;
-  const github = new FakeGitHubReleasesClient(
-    options.release ?? release(),
-  );
+  const github = new FakeGitHubReleasesClient(options.release ?? release());
   const store = options.store ?? new InMemoryAnnouncedReleaseStore();
   const notifier = options.notifier ?? new StubReleaseNotifier([true]);
   const useCase = new AnnounceReleaseUseCase(store, notifier);
@@ -104,9 +103,7 @@ describe('ReleaseStartupCheckService (S4)', () => {
     expect(notifier.calls[0].embed.data.title).toBe(
       '🚀 Nueva versión: v0.19.0 Release (guilliman)',
     );
-    expect(notifier.calls[0].embed.data.description).toBe(
-      '- Aviso de release',
-    );
+    expect(notifier.calls[0].embed.data.description).toBe('- Aviso de release');
     expect(notifier.calls[0].embed.data.url).toBe(
       'https://github.com/RageHardrack/guilliman/releases/tag/v0.19.0',
     );
@@ -125,19 +122,29 @@ describe('ReleaseStartupCheckService (S4)', () => {
   });
 
   it.each([
-    ['stale', { publishedAt: new Date(NOW.getTime() - 25 * 60 * 60 * 1000).toISOString() }],
+    [
+      'stale',
+      {
+        publishedAt: new Date(
+          NOW.getTime() - 25 * 60 * 60 * 1000,
+        ).toISOString(),
+      },
+    ],
     ['draft', { draft: true }],
     ['prerelease', { prerelease: true }],
-  ])('skips a %s release without claiming or sending', async (_label, overrides) => {
-    const { service, store, notifier } = buildService({
-      release: release(overrides),
-    });
+  ])(
+    'skips a %s release without claiming or sending',
+    async (_label, overrides) => {
+      const { service, store, notifier } = buildService({
+        release: release(overrides),
+      });
 
-    await service.check(NOW);
+      await service.check(NOW);
 
-    expect(notifier.calls).toHaveLength(0);
-    expect(store.has(SELF_REPOSITORY, 'v0.19.0')).toBe(false);
-  });
+      expect(notifier.calls).toHaveLength(0);
+      expect(store.has(SELF_REPOSITORY, 'v0.19.0')).toBe(false);
+    },
+  );
 
   it('skips an already-announced release without sending a second embed', async () => {
     const store = new InMemoryAnnouncedReleaseStore();

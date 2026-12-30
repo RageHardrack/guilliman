@@ -50,6 +50,7 @@ const buildApp = async (
     maxClients?: number;
     allowedOrigins?: string;
     statusState?: string;
+    statusFails?: boolean;
   } = {},
 ): Promise<Harness> => {
   const publisher = new StreamFeedBufferService({ epoch: 'epoch-test' });
@@ -181,7 +182,10 @@ const openStream = async (
     reader: {
       chunks,
       text: () => chunks.join(''),
-      waitFor: async (predicate, timeoutMs = 3000) => {
+      waitFor: async (
+        predicate: (text: string) => boolean,
+        timeoutMs = 3000,
+      ) => {
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
           const text = chunks.join('');

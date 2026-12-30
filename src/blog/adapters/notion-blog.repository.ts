@@ -4,8 +4,8 @@ import { Injectable, Inject } from '@nestjs/common';
 import { Client } from '@notionhq/client';
 
 import { NOTION_CLIENT } from '../../notion/notion.module';
-import { LanguagesService } from '../../notion/languages.service';
 import { IPost, ContentBlock } from '../domain/blog.types';
+import { LanguagesService } from '../../notion/languages.service';
 import { BlogRepositoryPort } from '../domain/blog-repository.port';
 
 @Injectable()
@@ -89,7 +89,8 @@ export class NotionBlogRepository implements BlogRepositoryPort {
           page_id: translatedPageId,
         });
         translationSlug =
-          translatedPage.properties.Slug?.rich_text?.[0]?.plain_text || undefined;
+          translatedPage.properties.Slug?.rich_text?.[0]?.plain_text ||
+          undefined;
       } catch {
         // Ignored if translated page cannot be retrieved
       }

@@ -1,5 +1,6 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+
 import { LeonRole } from '@prisma/client';
 
 import { LEON_ROLES_KEY } from './leon-roles.decorator';

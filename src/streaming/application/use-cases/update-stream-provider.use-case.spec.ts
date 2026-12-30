@@ -208,7 +208,7 @@ describe('UpdateStreamProviderUseCase (PATCH /streaming/providers/:platform)', (
     const { repository } = buildRepository(storedProvider(cipherV1()));
     const useCase = new UpdateStreamProviderUseCase(repository, cipherV1());
 
-    await expect(useCase.execute(override as never)).rejects.toBeInstanceOf(
+    await expect(useCase.execute(override)).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });

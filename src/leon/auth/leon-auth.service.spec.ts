@@ -1,5 +1,6 @@
 import { JwtService } from '@nestjs/jwt';
 import { UnauthorizedException } from '@nestjs/common';
+
 import * as bcrypt from 'bcrypt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,7 +86,9 @@ describe('LeonAuthService', () => {
         isActive: true,
       };
 
-      vi.mocked(prisma.leonUser.findUnique).mockResolvedValueOnce(mockLeonUser as any);
+      vi.mocked(prisma.leonUser.findUnique).mockResolvedValueOnce(
+        mockLeonUser as any,
+      );
 
       const result = await service.login({
         email: 'player@example.com',

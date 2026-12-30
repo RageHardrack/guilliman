@@ -70,10 +70,7 @@ describe('TaxController — tax payment category profile (S5)', () => {
 
     const patched = (await controller.updateProfile(user, 'user-1', {
       taxPaymentCategoryId: 'cat-sunat',
-    } as Parameters<TaxService['updateProfile']>[1])) as Record<
-      string,
-      unknown
-    >;
+    })) as Record<string, unknown>;
     expect(patched.taxPaymentCategoryId).toBe('cat-sunat');
 
     const read = (await controller.getProfile(user, 'user-1')) as Record<
@@ -106,7 +103,7 @@ describe('TaxController — tax payment category profile (S5)', () => {
       const failure: unknown = await controller
         .updateProfile(user, 'user-1', {
           taxPaymentCategoryId: testCase.id,
-        } as Parameters<TaxService['updateProfile']>[1])
+        })
         .catch((error: unknown) => error);
 
       expect(failure).toBeInstanceOf(BadRequestException);
@@ -122,28 +119,19 @@ describe('TaxController — tax payment category profile (S5)', () => {
 
     const omitted = (await controller.updateProfile(user, 'user-1', {
       taxCountry: 'PE',
-    } as Parameters<TaxService['updateProfile']>[1])) as Record<
-      string,
-      unknown
-    >;
+    })) as Record<string, unknown>;
     expect(omitted.taxPaymentCategoryId).toBe('cat-sunat');
     expect(omitted.taxProfileEnabled).toBe(true);
 
     const unlinked = (await controller.updateProfile(user, 'user-1', {
       taxPaymentCategoryId: null,
-    } as Parameters<TaxService['updateProfile']>[1])) as Record<
-      string,
-      unknown
-    >;
+    })) as Record<string, unknown>;
     expect(unlinked.taxPaymentCategoryId).toBeNull();
     expect(unlinked.taxProfileEnabled).toBe(true);
 
     const enabled = (await controller.updateProfile(user, 'user-1', {
       taxProfileEnabled: false,
-    } as Parameters<TaxService['updateProfile']>[1])) as Record<
-      string,
-      unknown
-    >;
+    })) as Record<string, unknown>;
     expect(enabled.taxProfileEnabled).toBe(false);
     expect(enabled.taxPaymentCategoryId).toBeNull();
   });
@@ -151,7 +139,7 @@ describe('TaxController — tax payment category profile (S5)', () => {
   it('criterion 26: deleting the linked category unlinks the profile and GET returns null', async () => {
     await controller.updateProfile(user, 'user-1', {
       taxPaymentCategoryId: 'cat-sunat',
-    } as Parameters<TaxService['updateProfile']>[1]);
+    });
 
     await fake.category.delete({ where: { id: 'cat-sunat' } });
 

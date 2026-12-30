@@ -9,7 +9,10 @@ const REFRESH = 'REFRESH-TOKEN-SECRET';
 const ACCESS = 'ACCESS-TOKEN-SECRET';
 
 function echoFetch(status: number): {
-  fetchImpl: typeof fetch;
+  fetchImpl: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Promise<Response>;
   bodies: string[];
 } {
   const bodies: string[] = [];

@@ -28,6 +28,7 @@ const buildRepository = (
   return {
     create,
     repository: {
+      findById: vi.fn(),
       findByPlatform: vi.fn().mockResolvedValue(existing),
       findAll: vi.fn().mockResolvedValue([]),
       create,

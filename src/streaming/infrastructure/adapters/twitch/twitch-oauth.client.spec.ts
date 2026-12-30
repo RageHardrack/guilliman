@@ -23,6 +23,26 @@ const buildClient = (fetchImpl: ReturnType<typeof vi.fn>) =>
     now: () => NOW,
   });
 
+const asOAuthRequestError = (error: unknown): OAuthRequestError => {
+  if (!(error instanceof OAuthRequestError)) {
+    throw error;
+  }
+
+  return error;
+};
+
+const expectRejection = async (
+  promise: Promise<unknown>,
+): Promise<OAuthRequestError> => {
+  try {
+    await promise;
+  } catch (error: unknown) {
+    return asOAuthRequestError(error);
+  }
+
+  throw new Error('expected the OAuth call to reject');
+};
+
 const tokenPayload = {
   access_token: 'shh-access-token',
   refresh_token: 'shh-refresh-token',
@@ -144,13 +164,13 @@ describe('twitch code exchange and refresh', () => {
         .mockResolvedValue(jsonResponse({ status, message: 'nope' }, status));
       const client = buildClient(fetchImpl);
 
-      const failure = await client
-        .refreshToken({
+      const failure = await expectRejection(
+        client.refreshToken({
           clientId: 'twitch-client-id-1234',
           clientSecret: 'shh-client-secret',
           refreshToken: 'shh-refresh-token',
-        })
-        .catch((error: unknown) => error as OAuthRequestError);
+        }),
+      );
 
       expect(failure).toBeInstanceOf(OAuthRequestError);
       expect(failure.reason).toBe(reason);
@@ -164,14 +184,14 @@ describe('twitch code exchange and refresh', () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error('socket hang up'));
     const client = buildClient(fetchImpl);
 
-    const failure = await client
-      .exchangeCode({
+    const failure = await expectRejection(
+      client.exchangeCode({
         clientId: 'twitch-client-id-1234',
         clientSecret: 'shh-client-secret',
         redirectUri: 'https://api.example.test/callback',
         code: 'the-code',
-      })
-      .catch((error: unknown) => error as OAuthRequestError);
+      }),
+    );
 
     expect(failure.reason).toBe('unavailable');
     expect(failure.message).not.toContain('shh-client-secret');
@@ -181,14 +201,14 @@ describe('twitch code exchange and refresh', () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ nope: true }));
     const client = buildClient(fetchImpl);
 
-    const failure = await client
-      .exchangeCode({
+    const failure = await expectRejection(
+      client.exchangeCode({
         clientId: 'twitch-client-id-1234',
         clientSecret: 'shh-client-secret',
         redirectUri: 'https://api.example.test/callback',
         code: 'the-code',
-      })
-      .catch((error: unknown) => error as OAuthRequestError);
+      }),
+    );
 
     expect(failure.reason).toBe('unavailable');
   });
@@ -234,9 +254,9 @@ describe('twitch /validate and app access token', () => {
       );
     const client = buildClient(fetchImpl);
 
-    const failure = await client
-      .validateAccessToken('shh-access-token')
-      .catch((error: unknown) => error as OAuthRequestError);
+    const failure = await expectRejection(
+      client.validateAccessToken('shh-access-token'),
+    );
 
     expect(failure.reason).toBe('invalid_token');
     expect(failure.message).not.toContain('shh-access-token');

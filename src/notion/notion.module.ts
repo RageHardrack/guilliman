@@ -3,8 +3,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 
 import { Client } from '@notionhq/client';
 
-import { LanguagesService } from './languages.service';
 import { NOTION_CLIENT } from './notion.constants';
+import { LanguagesService } from './languages.service';
 
 export { NOTION_CLIENT } from './notion.constants';
 

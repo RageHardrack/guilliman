@@ -1,8 +1,7 @@
-import { LeonRole } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LeonAdminUsersController } from './leon-admin-users.controller';
 import { LeonAdminUsersService } from './leon-admin-users.service';
+import { LeonAdminUsersController } from './leon-admin-users.controller';
 
 describe('LeonAdminUsersController', () => {
   let controller: LeonAdminUsersController;

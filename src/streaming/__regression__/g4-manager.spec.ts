@@ -37,22 +37,32 @@ describe('G4 probes: subscription manager reconcile', () => {
     version: type === 'channel.follow' ? '2' : '1',
     condition,
     callbackUrl: baseInput.callbackUrl,
+    createdAt: '2026-12-09T23:00:00.000Z',
   });
 
   it('creates the 8 desired subscriptions; a second run writes nothing; a deleted one is recreated; an orphan local row is deleted; other providers untouched', async () => {
     const platformRows: TwitchEventSubSubscription[] = [];
     const api = {
       listEventSubSubscriptions: vi.fn(async () => [...platformRows]),
-      createEventSubSubscription: vi.fn(async ({ subscription }: never) => {
-        const row = platformRow(
-          `plat-${subscription.type}`,
-          subscription.type,
-          subscription.condition,
-        );
-        platformRows.push(row);
+      createEventSubSubscription: vi.fn(
+        async (input: {
+          subscription: {
+            type: string;
+            version: string;
+            condition: Record<string, string>;
+          };
+        }) => {
+          const { subscription } = input;
+          const row = platformRow(
+            `plat-${subscription.type}`,
+            subscription.type,
+            subscription.condition,
+          );
+          platformRows.push(row);
 
-        return row;
-      }),
+          return row;
+        },
+      ),
       deleteEventSubSubscription: vi.fn(async () => undefined),
     } as unknown as TwitchApiClient;
 

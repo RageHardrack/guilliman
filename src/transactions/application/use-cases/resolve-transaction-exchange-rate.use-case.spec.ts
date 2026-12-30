@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { AccountCurrencyPort } from '../ports/account-currency.port';
 import { ResolveTransactionExchangeRateUseCase } from './resolve-transaction-exchange-rate.use-case';
-import { GetSunatBuyRateUseCase } from '../../../../exchange-rates/application/use-cases/get-sunat-buy-rate.use-case';
+import { GetSunatBuyRateUseCase } from '../../../exchange-rates/application/use-cases/get-sunat-buy-rate.use-case';
 
 const income = {
   userId: 'user-1',

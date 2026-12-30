@@ -11,12 +11,12 @@ import { createFastifyAdapter } from '../common/http/fastify-adapter';
 import { GithubSignatureGuard } from './guards/github-signature.guard';
 import { configureValidation } from '../common/validation/configure-validation';
 import { GithubWebhookController } from './controllers/github-webhook.controller';
-import { DiscordNotificationService } from '../discord/services/discord-notification.service';
-import { AnnounceReleaseUseCase } from '../releases/application/use-cases/announce-release.use-case';
-import { AnnouncedReleaseStore } from '../releases/application/ports/announced-release.store.port';
 import { ReleaseNotifier } from '../releases/application/ports/release-notifier.port';
-import { DiscordReleaseNotifier } from '../releases/infrastructure/adapters/discord-release.notifier';
+import { DiscordNotificationService } from '../discord/services/discord-notification.service';
 import { InMemoryAnnouncedReleaseStore } from '../../test/helpers/fake-announced-release.store';
+import { AnnouncedReleaseStore } from '../releases/application/ports/announced-release.store.port';
+import { AnnounceReleaseUseCase } from '../releases/application/use-cases/announce-release.use-case';
+import { DiscordReleaseNotifier } from '../releases/infrastructure/adapters/discord-release.notifier';
 
 const SECRET = 'github-webhook-test-secret';
 const CHANNEL_ID = '123456789012345678';

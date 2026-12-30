@@ -16,6 +16,26 @@ const jsonResponse = (payload: unknown, status = 200): Response =>
 const buildClient = (fetchImpl: ReturnType<typeof vi.fn>) =>
   new TwitchApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
 
+const asTwitchApiError = (error: unknown): TwitchApiError => {
+  if (!(error instanceof TwitchApiError)) {
+    throw error;
+  }
+
+  return error;
+};
+
+const expectRejection = async (
+  promise: Promise<unknown>,
+): Promise<TwitchApiError> => {
+  try {
+    await promise;
+  } catch (error: unknown) {
+    return asTwitchApiError(error);
+  }
+
+  throw new Error('expected the Helix call to reject');
+};
+
 const row = {
   id: 'tw-sub-1',
   status: 'enabled',
@@ -142,13 +162,13 @@ describe('TwitchApiClient (Helix EventSub)', () => {
       );
     const client = buildClient(fetchImpl);
 
-    const failure = await client
-      .listEventSubSubscriptions({
+    const failure = await expectRejection(
+      client.listEventSubSubscriptions({
         clientId: 'cid',
         accessToken: 'shh-app-token',
         userId: '12345',
-      })
-      .catch((error: unknown) => error as TwitchApiError);
+      }),
+    );
 
     expect(failure).toBeInstanceOf(TwitchApiError);
     expect(failure.statusCode).toBe(401);
@@ -159,8 +179,8 @@ describe('TwitchApiClient (Helix EventSub)', () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error('socket hang up'));
     const client = buildClient(fetchImpl);
 
-    const failure = await client
-      .createEventSubSubscription({
+    const failure = await expectRejection(
+      client.createEventSubSubscription({
         clientId: 'cid',
         accessToken: 'token',
         subscription: {
@@ -173,8 +193,8 @@ describe('TwitchApiClient (Helix EventSub)', () => {
             secret: 's',
           },
         },
-      })
-      .catch((error: unknown) => error as TwitchApiError);
+      }),
+    );
 
     expect(failure).toBeInstanceOf(TwitchApiError);
     expect(failure.statusCode).toBe(0);

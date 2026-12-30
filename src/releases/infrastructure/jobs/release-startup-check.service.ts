@@ -1,12 +1,12 @@
 import { ConfigService } from '@nestjs/config';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 
-import { shouldAnnounceRelease } from '../../domain/release-announcement';
-import { AnnounceReleaseUseCase } from '../../application/use-cases/announce-release.use-case';
 import { GitHubLatestRelease } from '../../domain/github-latest-release';
-import { GitHubReleasesClient } from '../../application/ports/github-releases.client.port';
+import { shouldAnnounceRelease } from '../../domain/release-announcement';
 import { ReleaseEmbedBuilder } from '../../../discord/builders/release-embed.builder';
 import type { GitHubReleasePayload } from '../../../webhooks/types/github-webhook.types';
+import { GitHubReleasesClient } from '../../application/ports/github-releases.client.port';
+import { AnnounceReleaseUseCase } from '../../application/use-cases/announce-release.use-case';
 
 export const SELF_RELEASE_REPOSITORY = 'RageHardrack/guilliman';
 const SELF_RELEASE_REPOSITORY_NAME = 'guilliman';
@@ -91,8 +91,9 @@ export class ReleaseStartupCheckService implements OnApplicationBootstrap {
     }
 
     try {
-      const release =
-        await this.githubReleases.fetchLatestRelease(SELF_RELEASE_REPOSITORY);
+      const release = await this.githubReleases.fetchLatestRelease(
+        SELF_RELEASE_REPOSITORY,
+      );
       const announceable = shouldAnnounceRelease(
         {
           draft: release.draft,
@@ -133,9 +134,7 @@ export class ReleaseStartupCheckService implements OnApplicationBootstrap {
         );
       }
     } catch (error: unknown) {
-      this.logger.warn(
-        `Release startup check failed: ${errorMessage(error)}`,
-      );
+      this.logger.warn(`Release startup check failed: ${errorMessage(error)}`);
     }
   }
 
@@ -145,8 +144,9 @@ export class ReleaseStartupCheckService implements OnApplicationBootstrap {
   }
 
   private resolveChangelogChannelId(): string | undefined {
-    const changelogChannelId =
-      this.configService.get<string>('DISCORD_CHANGELOG_CHANNEL_ID');
+    const changelogChannelId = this.configService.get<string>(
+      'DISCORD_CHANGELOG_CHANNEL_ID',
+    );
     if (changelogChannelId) {
       return changelogChannelId;
     }
